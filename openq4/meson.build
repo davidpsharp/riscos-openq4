@@ -8,6 +8,8 @@ project(
 
 host_system = host_machine.system()
 host_cpu_family = host_machine.cpu_family()
+# RISC OS port: cross-built as 'linux' with subsystem 'riscos' (riscos/cross-riscos.ini).
+is_riscos = host_machine.subsystem() == 'riscos'
 if not ['windows', 'linux', 'darwin', 'android'].contains(host_system)
   error('Unsupported host system for openQ4 Meson build: ' + host_system)
 endif
@@ -2178,7 +2180,10 @@ linux_gl_dep = disabler()
 linux_x11_helpers_enabled = false
 linux_x11_option = get_option('linux_x11')
 if build_engine and host_system == 'linux'
-  if linux_x11_option.disabled()
+  if is_riscos
+    # RISC OS port: GL 2.1 from riscos-mesa's devkit (OSMesa, EGL to RISC3D, libMesaGPU for the Pi 4).
+    linux_gl_dep = declare_dependency(compile_args: ['-isystem', '/opt/riscos-crossdev/devkit/env/include'])
+  elif linux_x11_option.disabled()
     linux_gl_dep = cc.find_library('OpenGL', required: true)
   else
     linux_gl_dep = cc.find_library('OpenGL', required: false)
@@ -2208,7 +2213,7 @@ endif
 # ('gl' resolves to the module there). macOS and the legacy backends keep
 # the static renderer; the dedicated targets keep it everywhere until the
 # server front-end story changes.
-renderer_module_only_client = build_engine and use_sdl3_backend and (host_system == 'android' or (get_option('build_renderer_gl') and (host_system == 'windows' or host_system == 'linux')))
+renderer_module_only_client = build_engine and use_sdl3_backend and not is_riscos and (host_system == 'android' or (get_option('build_renderer_gl') and (host_system == 'windows' or host_system == 'linux')))
 # Phase B7: the Windows SDL3 ded keeps the renderer front-end but links no GL
 windows_gl_free_ded = build_engine and host_system == 'windows' and use_sdl3_backend
 
@@ -2605,6 +2610,14 @@ if build_engine
         compile_args: android_include_args,
         dependencies: cc.find_library('SDL3', dirs: [android_deps_root / 'lib'], required: true),
       )
+    elif is_riscos
+      # RISC OS port: SDL3's API on riscos-mesa's SDL2 (riscos/sdl3shim, found through
+      # riscos/pkgconfig/sdl3.pc). Until the shim is built, compile against SDL3's headers only.
+      sdl3_dep = dependency('sdl3', required: false)
+      if not sdl3_dep.found()
+        warning('RISC OS: SDL3 shim not built; compiling against SDL3 headers only (no link)')
+        sdl3_dep = declare_dependency(include_directories: include_directories('subprojects/SDL3-3.4.18/include'))
+      endif
     elif host_system == 'linux' and not linux_x11_option.auto()
       # A system SDL's compiled video-driver set cannot be changed by a Meson
       # feature option. Explicit linux_x11 modes therefore select the bundled
@@ -3006,7 +3019,10 @@ if host_system == 'darwin'
   endif
 endif
 
-if host_system == 'linux' or host_system == 'android'
+if is_riscos
+  # RISC OS port: static ELF; UnixLib has no stack protector and the loader no RELRO or PIE.
+  engine_link_args += ['-static']
+elif host_system == 'linux' or host_system == 'android'
   linux_compile_hardening_args = []
   foreach hardening_arg : ['-fstack-protector-strong', '-D_FORTIFY_SOURCE=2']
     if cpp.has_argument(hardening_arg) and cc.has_argument(hardening_arg)
@@ -3384,6 +3400,18 @@ if build_engine
       install: true,
       install_dir: install_root_dir,
     )
+  elif is_riscos
+    # RISC OS port: the engine is compiled here and linked after content/baseoq4, with the
+    # game module's code (riscos/link-game.sh) in the same static executable.
+    riscos_client_library = static_library(
+      'openq4_riscos_client',
+      openq4_engine_sources,
+      include_directories: engine_include_dirs,
+      dependencies: client_deps,
+      cpp_args: client_engine_cpp_args,
+      c_args: engine_c_args,
+      install: false,
+    )
   else
     executable(
       engine_client_binary_name,
@@ -3405,7 +3433,7 @@ if build_engine
   # the client has exited (Windows cannot replace a running program), then
   # starts the client again. It has no network access and links nothing from
   # the engine. macOS and Android packages are updated as a whole instead.
-  if host_system in ['windows', 'linux']
+  if host_system in ['windows', 'linux'] and not is_riscos
     updater_helper_deps = []
     updater_helper_cpp_args = []
     updater_helper_link_args = []
@@ -3580,7 +3608,8 @@ endif
 # OPENQ4_SDL3_CONTEXT_IMPL and drives the engine window through
 # renderWindowServices_t).
 build_renderer_gl = get_option('build_renderer_gl')
-if build_renderer_gl and (host_system == 'darwin' or host_system == 'android' or platform_backend != 'sdl3')
+# RISC OS port: the GL renderer is linked into the client (no loadable modules).
+if build_renderer_gl and (is_riscos or host_system == 'darwin' or host_system == 'android' or platform_backend != 'sdl3')
   build_renderer_gl = false
 endif
 
@@ -3962,7 +3991,23 @@ if build_engine or build_games
   subdir('content/baseoq4')
 endif
 
-if build_games
+if build_engine and is_riscos
+  # RISC OS port: one static ELF holding the engine, the GL renderer and the game
+  # (riscos/link-game.sh); riscos/compat/aeabi.c supplies clang's EABI memory helpers.
+  executable(
+    engine_client_binary_name,
+    meson.project_source_root() / '../riscos/compat/aeabi.c',
+    game_module_target,
+    link_whole: riscos_client_library,
+    link_with: client_link_with,
+    dependencies: client_deps,
+    link_args: engine_link_args,
+    install: true,
+    install_dir: install_root_dir,
+  )
+endif
+
+if build_games and not is_riscos
   custom_target(
     'openq4_stage_game_direct_run',
     input: game_module_target,

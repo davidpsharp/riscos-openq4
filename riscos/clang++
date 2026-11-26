@@ -1,0 +1,19 @@
+#!/bin/sh
+# clang++ for RISC OS (as the OpenTS port does): compiles openQ4's C++20 for GCCSDK GCC 10.2
+# (arm-riscos-gnueabihf), whose libstdc++ headers, libraries and linker the program uses.
+# Flags match GCC's ABI: hard float, NEON, full-size enums, no unaligned accesses (RISC OS traps them).
+T=${GCCSDK_ENV:-/opt/riscos-crossdev/toolchain/env}/arm-riscos-gnueabihf
+# Links (no -c, -S or -E) go to GCCSDK's g++, whose driver knows UnixLib, libstdc++ and its ld.
+case " $* " in
+  *" -c "*|*" -S "*|*" -E "*|*" --version "*|*" -dumpversion "*|*" -v "*) ;;
+  *) for a in "$@"; do shift; case "$a" in -fuse-ld=*|-femulated-tls|-Wno-unused-command-line-argument) ;; *) set -- "$@" "$a";; esac; done
+     exec arm-riscos-gnueabihf-g++ "$@";;
+esac
+exec clang++-18 --target=armv7a-none-eabihf -march=armv7-a -mtune=cortex-a72 \
+  -mfpu=neon -mfloat-abi=hard -mno-unaligned-access -fno-short-enums -femulated-tls \
+  -D__riscos__ -D__riscos -D__TARGET_UNIXLIB__ -D__ELF__ -D__unix__ -D__unix \
+  -nostdinc++ -nostdlibinc \
+  -isystem "$T/include/c++/10.2.0" -isystem "$T/include/c++/10.2.0/arm-riscos-gnueabihf" \
+  -isystem "$T/include/c++/10.2.0/backward" -isystem "$T/include" \
+  -include /work/riscos/compat/riscos_compat.h \
+  "$@"

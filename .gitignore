@@ -3,3 +3,7 @@
 /build/
 /romac/
 .DS_Store
+/openq4/assets
+/openq4/content/baseoq4/pak0/
+/openq4/content/baseoq4/pak1/
+/openq4/content/baseoq4/pak2/

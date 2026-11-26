@@ -146,7 +146,7 @@
 #define	WIN32_WINDOW_CLASS_NAME			"openQ4"
 #define	WIN32_FAKE_WINDOW_CLASS_NAME	"OPENQ4_WGL_FAKE"
 
-#ifdef __linux__
+#if defined( __linux__ ) || defined( __riscos__ ) // RISC OS port
 	#define DEFAULT_BASE_PATH				"/usr/local/games/openq4"
 #elif defined( MACOS_X )
 	#define DEFAULT_BASE_PATH				"/Applications/openQ4"

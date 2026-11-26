@@ -133,7 +133,7 @@ public:
 
 #endif // _WINDOWS
 
-#ifdef __linux__
+#if defined( __linux__ ) || defined( __riscos__ ) // RISC OS port
 
 // for offsetof
 #include <stddef.h>

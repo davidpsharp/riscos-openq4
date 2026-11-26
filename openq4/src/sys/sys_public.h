@@ -133,8 +133,8 @@ class idStr;
 #endif
 
 
-// Linux
-#ifdef __linux__
+// Linux (and RISC OS port: a UnixLib target built like Linux)
+#if defined(__linux__) || defined(__riscos__)
 
 #ifdef __i386__
 	#define	BUILD_STRING				"linux-x86"
@@ -155,6 +155,12 @@ class idStr;
 	#define	BUILD_STRING				"linux-arm64"
 	#define BUILD_OS_ID					2
 	#define CPUSTRING					"arm64"
+	#define CPU_EASYARGS				1
+#elif defined(__riscos__) && defined(__arm__)
+	// RISC OS port
+	#define	BUILD_STRING				"riscos-arm"
+	#define BUILD_OS_ID					2
+	#define CPUSTRING					"arm"
 	#define CPU_EASYARGS				1
 #endif
 
