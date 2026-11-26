@@ -1,0 +1,3 @@
+#!/bin/sh
+# ro-run against romac-openq4 (Rorth from ~/code/RORTH/host; /usr/local/bin/ro-run is unreliable)
+PYTHONPATH="$HOME/code/RORTH/host" exec python3 -m ro_run -t "${RO_RUN_TARGET:-romac-openq4}" "$@"

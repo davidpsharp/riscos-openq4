@@ -34,6 +34,17 @@ After that, port themuffinator's openPR06 (Prey) the same way, in its own projec
 - `riscos/`: Docker image (`openq4-riscos` = doom3-riscos + clang 18 + Meson), `sdk.sh`, build, SDL2 (from doom3), SDL3 shim, app, launcher.
 - `tools/`: romac-run / romac-deploy (from doom3). `tests/`, `docs/`.
 
+## Status (2026-11-26)
+- M0 and M1 done: `riscos/sdk.sh riscos/configure.sh`, then `riscos/sdk.sh ninja -C build/meson`
+  builds `build/meson/openQ4-client_arm` (static ELF: 51 MB code, 120 MB BSS) and openQ4's
+  packs (`build/meson/baseoq4`, 765 MB). `tools/romac-deploy` puts `!openQ4` on our RoMac.
+- On RoMac (`tools/romac-run start`, target romac-openq4, `tools/rr` = ro-run): it starts, opens
+  its console window through the SDL3 shim, mounts baseoq4 and stops at the retail data check.
+- Waiting on Quake 4's q4base (pak001-022.pk4): macOS denies this session the NAS share.
+- How the game is linked: `riscos/link-game.sh` renames every symbol the game defines (but
+  GetGameAPI) to g4_*, so its own idlib flavour stays private as in a DLL. (`ld -r` plus
+  objcopy localising crashed binutils 2.30: ldlang.c 6635.)
+
 ## Milestones
 - **M0 toolchain**: image builds; clang++ wrapper; Meson cross file; idlib compiles. 
 - **M1 compiles**: engine + game + GL renderer compile and link for RISC OS (shim stubs OK).

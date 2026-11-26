@@ -807,8 +807,15 @@ void Sys_InitNetworking(void)
 	ifc.ifc_buf = buf;
 	if ( ioctl( s, SIOCGIFCONF, &ifc ) < 0 ) {
 		close( s );
+#if defined( __riscos__ )
+		// RISC OS port: the Internet stack may not list its interfaces (or may not be
+		// running): carry on without them, so LAN detection treats every address as remote.
+		common->Printf( "Sys_InitNetworking: SIOCGIFCONF unavailable - %s; no interfaces listed\n", strerror( errno ) );
+		return;
+#else
 		common->FatalError( "InitNetworking: SIOCGIFCONF error - %s\n", strerror( errno ) );
 		return;
+#endif
 	}
 	ifindex = 0;
 	while ( ifindex < ifc.ifc_len ) {

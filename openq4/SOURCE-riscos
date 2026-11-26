@@ -10,4 +10,9 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
   riscos/sdk.sh): the game becomes riscos/link-game.sh's game_riscos.o.
 - src/sys/sys_public.h, src/idlib/precompiled.h, src/idlib/Lib.cpp, src/framework/licensee.h,
   src/framework/Common.cpp: RISC OS treated as Linux/Unix.
+- src/framework/DurableFile.cpp: directory handles emulated by path (UnixLib can't open dirs).
+- src/sys/posix/posix_main.cpp: Sys_DLL_* return the linked-in GetGameAPI.
+- src/framework/Common.cpp: the game "module" needs no file on RISC OS.
+- src/sys/posix/posix_net.cpp: no SIOCGIFCONF is not fatal.
+- src/sys/sys_local.cpp: module names as on Linux.
 - src/game/gamesys/SaveGame.cpp, src/framework/Session.cpp: save ABI OS "riscos".
