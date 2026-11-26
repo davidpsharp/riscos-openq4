@@ -1,0 +1,12 @@
+# RISC OS port, copyright David Sharp 2026. GPL-3.0 (see openq4/LICENSE).
+# riscos-mesa's OpenAL Soft 1.19.1 with its SDL 2 calls renamed SDL2_* (riscos/sdl3shim/rename-sdl2.sh),
+# so it plays through the same SDL 2 as the SDL3 shim. Used in place of the devkit's openal.pc.
+prefix=/work/build/riscos-sdl3shim/stage
+devkit=/opt/riscos-crossdev/devkit/env
+libdir=${prefix}/lib
+
+Name: OpenAL
+Description: OpenAL Soft 1.19.1, playing through SDL 2 (renamed)
+Version: 1.19.1
+Libs: -L${libdir} -lopenalr -lSDL2r ${devkit}/lib/libEGL.a ${devkit}/lib/libOSMesa.a -lstdc++ ${devkit}/lib/libz.a -lm -lpthread
+Cflags: -I${devkit}/include -I${devkit}/include/AL -DAL_LIBTYPE_STATIC
