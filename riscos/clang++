@@ -15,5 +15,5 @@ exec clang++-18 --target=armv7a-none-eabihf -march=armv7-a -mtune=cortex-a72 \
   -nostdinc++ -nostdlibinc \
   -isystem "$T/include/c++/10.2.0" -isystem "$T/include/c++/10.2.0/arm-riscos-gnueabihf" \
   -isystem "$T/include/c++/10.2.0/backward" -isystem "$T/include" \
-  -include /work/riscos/compat/riscos_compat.h \
+  -isystem /work/riscos/compat/include -include /work/riscos/compat/riscos_compat.h \
   "$@"

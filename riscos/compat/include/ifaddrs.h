@@ -10,7 +10,7 @@ struct ifaddrs {
 	unsigned int ifa_flags;
 	struct sockaddr *ifa_addr;
 	struct sockaddr *ifa_netmask;
-	struct sockaddr *ifa_dstaddr;
+	struct sockaddr *ifa_ifu; /* ifa_dstaddr/ifa_broadaddr: UnixLib's net/if.h has macros of those names */
 	void *ifa_data;
 };
 static inline int getifaddrs(struct ifaddrs **ifap) { *ifap = 0; errno = ENOSYS; return -1; }

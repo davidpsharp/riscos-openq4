@@ -34,6 +34,16 @@ constexpr To bit_cast(const From &from) noexcept { return __builtin_bit_cast(To,
 }
 #endif
 
+/* UnixLib's netdb.h has no AI_ADDRCONFIG; without it getaddrinfo returns every family. */
+#include <netdb.h>
+#ifndef AI_ADDRCONFIG
+#define AI_ADDRCONFIG 0
+#endif
+/* No mlock/munlock: RISC OS doesn't page memory out, so locking always "succeeds". */
+#include <sys/mman.h>
+static inline int mlock(const void *, size_t) { return 0; }
+static inline int munlock(const void *, size_t) { return 0; }
+
 /* A microsecond monotonic clock (riscos/compat/riscos_runtime.c); UnixLib's steps 10 ms. */
 #include <time.h>
 extern "C" int riscos_clock_gettime(clockid_t clk, struct timespec *ts);

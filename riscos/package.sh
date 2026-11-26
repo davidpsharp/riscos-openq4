@@ -19,4 +19,6 @@ cp "$RISCOS_DEVKIT/riscos/!MesaLibs/DAClamp,ffc" "$A/"
 # openQ4's own content (menus, fonts, GLSL, replacements): its packs, built by Meson.
 mkdir -p "$A/baseoq4"
 for f in $B/baseoq4/*.pk4 $B/baseoq4/mod.json; do [ -f "$f" ] && cp "$f" "$A/baseoq4/"; done
+# the GPL-3 licence text, which the binary is distributed under
+cp openq4/LICENSE "$A/LICENSE,fff"
 ls -l "$A" "$A/baseoq4"

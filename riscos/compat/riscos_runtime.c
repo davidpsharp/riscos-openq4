@@ -1,4 +1,5 @@
 /* RISC OS port, copyright David Sharp 2026 */
+#define _GNU_SOURCE /* CLOCK_MONOTONIC under -std=c11 */
 /* UnixLib settings and a fine clock for openQ4 (after riscos-doom3's main.cpp/posix_main.cpp). */
 #include <time.h>
 #include <unixlib/local.h>
@@ -45,5 +46,13 @@ int riscos_clock_gettime(clockid_t clk, struct timespec *ts)
 		us += (unsigned long long)(counterPeriod - count) * 1000000 / counterRate;
 	ts->tv_sec = (time_t)(us / 1000000);
 	ts->tv_nsec = (long)(us % 1000000) * 1000;
+	return 0;
+}
+
+/* UnixLib declares flock but has none. One program owns its files here, so a lock always
+   succeeds (openQ4 uses it for its durable-file lease). */
+int flock(int fd, int operation)
+{
+	(void)fd; (void)operation;
 	return 0;
 }

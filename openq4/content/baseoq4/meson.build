@@ -19,13 +19,13 @@ if build_games
     install: false,
   )
   if is_riscos
-    # RISC OS port: no loadable modules. The game and its own idlib are linked into one
-    # relocatable object whose only global symbols are its entry points, so the game's
-    # idlib flavour stays private as it would in a DLL; the client links it in.
+    # RISC OS port: no loadable modules. The game and its own idlib become one archive whose
+    # symbols, but for GetGameAPI, are renamed g4_*, so the game's idlib flavour stays
+    # private as it would in a DLL; the client links it whole.
     game_module_target = custom_target(
       'openq4_game_riscos',
       input: [game_core_library, game_idlib_library],
-      output: 'game_riscos.o',
+      output: 'libgame_riscos.a',
       command: [meson.project_source_root() / '../riscos/link-game.sh', '@OUTPUT@', '@INPUT@'],
     )
   elif host_system == 'windows'

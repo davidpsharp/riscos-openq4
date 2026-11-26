@@ -26,7 +26,7 @@ RMEnsure DigitalRenderer 0.55 IfThere System:Modules.DRenderer Then RMLoad Syste
 Set XDG_DATA_HOME /|<openQ4$Dir>/home
 Set XDG_CONFIG_HOME /|<openQ4$Dir>/home
 
-| The heap is a dynamic area, so the slot only holds the program.
-WimpSlot -min 96000K -max 96000K
+| The heap is a dynamic area, so the slot only holds the program (51 MB code, 120 MB static data).
+WimpSlot -min 200000K -max 200000K
 Dir <openQ4$Dir>
 Run <openQ4$Dir>.openQ4 +set fs_basepath /<openQ4$Base> +set r_fullscreen 0 +set r_mode -1 +set r_customWidth 800 +set r_customHeight 600 %*0 >/<openQ4$Dir>/stdout 2>/<openQ4$Dir>/stderr
