@@ -455,7 +455,7 @@ void idSysLocal::DLL_GetFileName( const char *baseName, char *dllName, int maxLe
 	} else {
 		idStr::snPrintf( dllName, maxLength, "lib%s" CPUSTRING ".so", baseName );
 	}
-#elif defined( __linux__ )
+#elif defined( __linux__ ) || defined( __riscos__ ) // RISC OS port: names only; the game is linked in
 	if ( explicitGameModuleName ) {
 		idStr::snPrintf( dllName, maxLength, "%s.so", baseName );
 	} else {

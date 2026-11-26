@@ -7748,6 +7748,13 @@ void idCommonLocal::LoadGameDLL( void ) {
 	}
 #endif
 
+#if defined( __riscos__ )
+	// RISC OS port: the game is linked into the executable (riscos/link-game.sh), so there
+	// is no file to find; Sys_DLL_Load accepts any name.
+	if ( !dllPath[ 0 ] ) {
+		idStr::Copynz( dllPath, selectedModuleBinary, sizeof( dllPath ) );
+	}
+#endif
 	if ( !dllPath[ 0 ] ) {
 		common->FatalError(
 			"couldn't find game dynamic library '%s'",

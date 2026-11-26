@@ -829,6 +829,31 @@ Sys_DLL_Load
 TODO: OSX - use the native API instead? NSModule
 =================
 */
+#if defined( __riscos__ )
+// RISC OS port: no loadable modules. The game is linked in as one object whose only global
+// symbols are its entry points (riscos/link-game.sh) and the GL renderer is static, so a
+// "module" is the executable itself and its entry points come from this table.
+extern "C" void *GetGameAPI( void * );
+intptr_t Sys_DLL_Load( const char *path ) {
+	Sys_Printf( "Sys_DLL_Load: '%s' is linked in\n", path ? path : "" );
+	return 1;
+}
+void* Sys_DLL_GetProcAddress( intptr_t handle, const char *sym ) {
+	if ( handle == 0 || sym == NULL ) {
+		return NULL;
+	}
+	if ( !strcmp( sym, "GetGameAPI" ) ) {
+		return (void *)&GetGameAPI;
+	}
+	if ( !strcmp( sym, "openQ4_Mem_GetModuleStats" ) ) {
+		return NULL; // the game's heap statistics stay inside its object (not reported)
+	}
+	Sys_Printf( "Sys_DLL_GetProcAddress: '%s' is not linked in\n", sym );
+	return NULL;
+}
+void Sys_DLL_Unload( intptr_t handle ) {
+}
+#else
 intptr_t Sys_DLL_Load( const char *path ) {
 	if ( path == NULL || path[0] == '\0' ) {
 		Sys_Printf( "dlopen failed: empty path\n" );
@@ -883,6 +908,7 @@ void Sys_DLL_Unload( intptr_t handle ) {
 	}
 	dlclose( (void *)handle );
 }
+#endif
 
 // ---------------------------------------------------------------------------
 

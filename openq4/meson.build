@@ -3463,6 +3463,7 @@ if build_engine
     endif
   endif
 
+  if not is_riscos # RISC OS port: no dedicated server
   dedicated_engine_cpp_args = engine_cpp_args
   dedicated_engine_c_args = engine_c_args
   if host_system == 'linux'
@@ -3539,6 +3540,7 @@ if build_engine
       install_dir: install_root_dir,
     )
   endif
+  endif # not is_riscos
 endif
 
 game_common_cpp_args = shared_cpp_args + common_header_cpp_args + ['-DGAME_DLL'] + linux_cross_dso_sanitizer_cpp_args
@@ -3997,6 +3999,7 @@ if build_engine and is_riscos
   executable(
     engine_client_binary_name,
     meson.project_source_root() / '../riscos/compat/aeabi.c',
+    meson.project_source_root() / '../riscos/compat/riscos_runtime.c',
     game_module_target,
     link_whole: riscos_client_library,
     link_with: client_link_with,

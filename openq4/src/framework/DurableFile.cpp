@@ -26,6 +26,74 @@
 #endif
 #endif
 
+#if defined(__riscos__)
+// RISC OS port: UnixLib cannot open a directory, so a parent-directory handle here is a slot
+// holding the directory's path, and the *at() calls join that path with the leaf. RISC OS
+// has no hard links, so linkat (used for create-without-replace) is an exclusive rename.
+#include <cerrno>
+#include <cstdio>
+#include <mutex>
+#include <string>
+#include <vector>
+namespace riscos_dirfd {
+constexpr int Base = 0x40000000;
+inline std::mutex &Lock() { static std::mutex m; return m; }
+inline std::vector<std::string> &Slots() { static std::vector<std::string> v; return v; }
+inline bool Is(int fd) { return fd >= Base; }
+inline int Open(const char *path) {
+    struct stat st{};
+    if (stat(path,&st) != 0) return -1;
+    if (!S_ISDIR(st.st_mode)) { errno = ENOTDIR; return -1; }
+    std::lock_guard<std::mutex> g(Lock());
+    auto &v = Slots();
+    for (size_t i = 0; i < v.size(); ++i) if (v[i].empty()) { v[i] = path; return Base + int(i); }
+    v.push_back(path);
+    return Base + int(v.size() - 1);
+}
+inline std::string Join(int fd, const char *leaf) {
+    if (!Is(fd)) return leaf;
+    std::lock_guard<std::mutex> g(Lock());
+    std::string dir = Slots()[size_t(fd - Base)];
+    if (!dir.empty() && dir.back() != '/') dir += '/';
+    return dir + leaf;
+}
+inline int Close(int fd) {
+    if (!Is(fd)) return ::close(fd);
+    std::lock_guard<std::mutex> g(Lock());
+    Slots()[size_t(fd - Base)].clear();
+    return 0;
+}
+inline int Fsync(int fd) { return Is(fd) ? 0 : ::fsync(fd); }
+inline int Openat(int d, const char *n, int f, int m = 0) { return ::open(Join(d,n).c_str(),f,m); }
+inline int Fstatat(int d, const char *n, struct stat *st, int) { return ::stat(Join(d,n).c_str(),st); }
+// A temp already moved by Linkat is gone: removing a missing file succeeds.
+inline int Unlinkat(int d, const char *n, int) { const int r = ::unlink(Join(d,n).c_str()); return (r != 0 && errno == ENOENT) ? 0 : r; }
+inline int Renameat(int d1, const char *a, int d2, const char *b) { return ::rename(Join(d1,a).c_str(),Join(d2,b).c_str()); }
+inline int Linkat(int d1, const char *a, int d2, const char *b, int) {
+    struct stat st{};
+    const std::string to = Join(d2,b);
+    if (::stat(to.c_str(),&st) == 0) { errno = EEXIST; return -1; }
+    return ::rename(Join(d1,a).c_str(),to.c_str());
+}
+}
+#define openat riscos_dirfd::Openat
+#define fstatat riscos_dirfd::Fstatat
+#define unlinkat riscos_dirfd::Unlinkat
+#define renameat riscos_dirfd::Renameat
+#define linkat riscos_dirfd::Linkat
+#define close riscos_dirfd::Close
+#define fsync riscos_dirfd::Fsync
+#ifndef O_NOFOLLOW
+#define O_NOFOLLOW 0
+#endif
+#ifndef O_DIRECTORY
+#define O_DIRECTORY 0
+#endif
+#ifndef AT_SYMLINK_NOFOLLOW
+#define AT_SYMLINK_NOFOLLOW 0
+#endif
+#endif
+
 namespace openq4 {
 namespace durable_detail {
 
@@ -283,7 +351,11 @@ std::string TempLeaf() {
 
 #ifndef _WIN32
 bool OpenParent(const Path& path, Handle& parent, std::string& error, bool* missing = nullptr) {
+#if defined(__riscos__)
+    parent.value = riscos_dirfd::Open(path.parent.c_str()); // RISC OS port
+#else
     parent.value = open(path.parent.c_str(),O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+#endif
     if (parent.value == Invalid) {
         const auto code = errno;
         if (missing) *missing = code == ENOENT;

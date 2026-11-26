@@ -33,5 +33,10 @@ template <class To, class From>
 constexpr To bit_cast(const From &from) noexcept { return __builtin_bit_cast(To, from); }
 }
 #endif
+
+/* A microsecond monotonic clock (riscos/compat/riscos_runtime.c); UnixLib's steps 10 ms. */
+#include <time.h>
+extern "C" int riscos_clock_gettime(clockid_t clk, struct timespec *ts);
+#define clock_gettime riscos_clock_gettime
 #endif
 #endif
