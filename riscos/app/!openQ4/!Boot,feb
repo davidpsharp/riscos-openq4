@@ -1,0 +1,4 @@
+| RISC OS port, copyright David Sharp 2026
+| !Boot for openQ4
+IfThere <openQ4$Dir> Then Else Set openQ4$Dir <Obey$Dir>
+IconSprites <Obey$Dir>.!Sprites

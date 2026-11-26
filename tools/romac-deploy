@@ -1,0 +1,14 @@
+#!/bin/sh
+# RISC OS port, copyright David Sharp 2026
+# Packages the RISC OS build and puts !openQ4 on romac-openq4's disc (Work.!openQ4).
+# Settings, saves, logs and any q4base already in the app are kept.
+set -e
+top=$(cd "$(dirname "$0")/.." && pwd)
+cd "$top"
+riscos/sdk.sh riscos/package.sh >/dev/null
+W='romac/data/hd4/Work/!openQ4'
+mkdir -p "$W"
+rm -f "$W/openQ4,ff8"
+cp -R build/riscos/app/'!openQ4'/. "$W"/
+rm -f "$W/stdout" "$W/stderr"
+echo "deployed to $W"

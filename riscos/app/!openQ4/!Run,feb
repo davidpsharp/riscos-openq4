@@ -1,0 +1,32 @@
+| RISC OS port, copyright David Sharp 2026
+| !Run for openQ4 (Quake 4) on RISC OS, drawing with the GPU through RISC3D.
+| Quake 4's own data (q4base, from Steam or GOG) goes in <openQ4$Dir>.q4base, or set
+| openQ4$Base to the folder that holds q4base. Arguments go to the game (+set ..., +map ...).
+Set openQ4$Dir <Obey$Dir>
+IconSprites <openQ4$Dir>.!Sprites
+If "<openQ4$Base>" = "" Then Set openQ4$Base <openQ4$Dir>
+
+RMEnsure SharedUnixLibrary 1.16 IfThere System:Modules.SharedULib Then RMLoad System:Modules.SharedULib
+RMEnsure SharedUnixLibrary 1.16 Error openQ4 needs SharedUnixLibrary 1.16 or later (from PackMan)
+RMEnsure ARMEABISupport 1.03 IfThere System:Modules.ARMEABISupport Then RMLoad System:Modules.ARMEABISupport
+RMEnsure ARMEABISupport 1.03 Error openQ4 needs ARMEABISupport 1.03 or later (from PackMan)
+RMEnsure RISC3D 0.05 Error openQ4 needs !RISC3D (RISC3D 0.05 or later) in !Boot.Resources, to draw with the GPU
+RMEnsure PThreadTicker 0.03 RMLoad <openQ4$Dir>.PThrTicker
+| The heap is a dynamic area, which RISC OS 5 caps at 128 MB unless DAClamp (riscos-mesa's,
+| as !MesaLibs runs at boot) lifts the cap. It's system-wide and harmless to repeat.
+/<openQ4$Dir>.DAClamp
+
+| Sound: SharedSoundBuffer if it's in !System, else DigitalRenderer.
+RMEnsure StreamManager 0.03 IfThere System:Modules.StreamMan Then RMLoad System:Modules.StreamMan
+RMEnsure SharedSoundBuffer 0.07 IfThere System:Modules.SSBuffer Then RMLoad System:Modules.SSBuffer
+RMEnsure DigitalRenderer 0.55 IfThere System:Modules.DRenderer Then RMLoad System:Modules.DRenderer
+
+| Settings and saves in !openQ4.home for now (absolute: RISC OS has one current directory for
+| the whole machine. "|<" keeps the variable unexpanded; UnixLib expands it.)
+Set XDG_DATA_HOME /|<openQ4$Dir>/home
+Set XDG_CONFIG_HOME /|<openQ4$Dir>/home
+
+| The heap is a dynamic area, so the slot only holds the program.
+WimpSlot -min 96000K -max 96000K
+Dir <openQ4$Dir>
+Run <openQ4$Dir>.openQ4 +set fs_basepath /<openQ4$Base> +set r_fullscreen 0 +set r_mode -1 +set r_customWidth 800 +set r_customHeight 600 %*0 >/<openQ4$Dir>/stdout 2>/<openQ4$Dir>/stderr

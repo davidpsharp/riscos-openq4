@@ -1,0 +1,22 @@
+#!/bin/sh
+# RISC OS port, copyright David Sharp 2026
+# Makes build/riscos/app/!openQ4 from the Meson build (build/meson/openQ4-client_arm) and
+# openQ4's own packs (build/meson/baseoq4), in the openq4-riscos image:
+#   riscos/sdk.sh riscos/package.sh
+# The unstripped ELF stays in build/meson for ro-run dump --elf.
+set -e
+cd /work
+B=build/meson
+A=build/riscos/app/!openQ4
+rm -rf "$A"
+mkdir -p "$A"
+cp -r riscos/app/!openQ4/. "$A"/
+arm-riscos-gnueabihf-strip -o build/riscos/openQ4.stripped $B/openQ4-client_arm
+elf2aif -e build/riscos/openQ4.stripped "$A/openQ4,ff8" >/dev/null
+rm build/riscos/openQ4.stripped
+cp "$RISCOS_DEVKIT/riscos/PThrTicker,ffa" "$A/"
+cp "$RISCOS_DEVKIT/riscos/!MesaLibs/DAClamp,ffc" "$A/"
+# openQ4's own content (menus, fonts, GLSL, replacements): its packs, built by Meson.
+mkdir -p "$A/baseoq4"
+for f in $B/baseoq4/*.pk4 $B/baseoq4/mod.json; do [ -f "$f" ] && cp "$f" "$A/baseoq4/"; done
+ls -l "$A" "$A/baseoq4"
