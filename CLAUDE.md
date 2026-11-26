@@ -1,0 +1,16 @@
+# riscos-openq4: RISC OS project
+
+Shared RISC OS knowledge is in `~/code/riscos-kb` (read, not imported, to keep context small):
+read `INDEX.md` first; `app-conventions.md` before designing any app; `testing.md` before running
+on RISC OS machines/emulators (tool: Rorth, see `~/code/RORTH/docs/using-rorth.md`); and check
+`reuse-catalogue.md` and `projects.md` for prior art before writing something new. The `riscos`
+skill does the same. Add anything reusable you learn as a new file in `~/code/riscos-kb/lessons/`.
+
+## This project
+Port openQ4 (Quake 4, themuffinator/openQ4, GPL-3) to RISC OS 5 through Andy Youll's RISC3D,
+modelled on `~/code/riscos-doom3` (copy its build, SDL2, launcher and RoMac tools). Target RoMac
+first, then native Pi 4 (profile there). Afterwards port themuffinator/openPR06 in a new project.
+Plan and milestones: `docs/PLAN.md`. Upstream source in `openq4/` (changes marked `__riscos__`,
+listed in `openq4/SOURCE-riscos`); full clone with content packs in git-ignored `openq4-upstream/`.
+Build image: `docker build --platform linux/amd64 -t openq4-riscos riscos/docker`; run steps with
+`riscos/sdk.sh <cmd>`. Status: M0 (toolchain), 2026-11-26.
