@@ -1,0 +1,5 @@
+# Upstream clone (full history and the 3.3 GB content/ packs), used for reference and pak builds
+/openq4-upstream/
+/build/
+/romac/
+.DS_Store

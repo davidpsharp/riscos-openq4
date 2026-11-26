@@ -1,0 +1,7 @@
+openQ4 upstream: https://github.com/themuffinator/openQ4
+Commit: 5c4361a (2026-11-25), git-tracked files except content/, assets/, docs/ and mobile/.
+content/baseoq4 (openQ4's own runtime pack sources) is taken from the clone in ../openq4-upstream
+at build time.
+
+RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
+(none yet)

@@ -1,0 +1,1681 @@
+// Copyright (C) 2004 Id Software, Inc.
+//
+
+#include "tr_local.h"
+#include "ShadowMapProjected.h"
+
+
+void R_ShadowMapResetProjectedLightState( shadowMapProjectedLightState_t &state ) {
+	memset( &state, 0, sizeof( state ) );
+	state.projectionPad = 0.0f;
+	state.projectionScale = 1.0f;
+	state.fallbackReason = SHADOWMAP_PROJECTED_FALLBACK_NONE;
+	state.requestedCascadeCount = 1;
+	state.fallbackCascade = -1;
+	state.wholeLightCascade = -1;
+	state.cascadeCount = 1;
+	state.atlasDiv = 1;
+	state.atlasRect[0].Set( 0.0f, 0.0f, 1.0f, 1.0f );
+	for ( int planeIndex = 0; planeIndex < 4; planeIndex++ ) {
+		state.baseClipPlanes[planeIndex].Zero();
+	}
+	for ( int matrixIndex = 0; matrixIndex < 16; matrixIndex++ ) {
+		state.baseShadowMatrix[matrixIndex] = ( matrixIndex == 0 || matrixIndex == 5 || matrixIndex == 10 || matrixIndex == 15 ) ? 1.0f : 0.0f;
+	}
+	state.receiverBiasScale = 1.0f;
+	for ( int i = 0; i < SHADOWMAP_PROJECTED_MAX_CASCADES; i++ ) {
+		state.splitDepths[i] = 1.0e30f;
+		state.biasScale[i] = 1.0f;
+		state.texelDepthBias[i] = 0.0f;
+		state.worldTexelSize[i] = 0.0f;
+		state.sliceNear[i] = 0.0f;
+		state.sliceFar[i] = 0.0f;
+		state.depthRange[i] = 0.0f;
+		state.clipZExtent[i] = 0.0f;
+	}
+}
+
+const char *R_ShadowMapProjectedFallbackReasonName( const int reason ) {
+	switch ( reason ) {
+	case SHADOWMAP_PROJECTED_FALLBACK_INSUFFICIENT_VALID_SAMPLES:
+		return "insufficient-valid-samples";
+	case SHADOWMAP_PROJECTED_FALLBACK_MIXED_W_SIGNS:
+		return "mixed-w-signs";
+	case SHADOWMAP_PROJECTED_FALLBACK_COLLAPSED_BOUNDS:
+		return "collapsed-bounds";
+	default:
+		return "none";
+	}
+}
+
+float R_ShadowMapProjectionPad() {
+	return Max( 0.0f, r_shadowMapProjectionPad.GetFloat() );
+}
+
+float R_ShadowMapProjectionScale( const float projectionPad ) {
+	return 1.0f / ( 1.0f + Max( 0.0f, projectionPad ) * 2.0f );
+}
+
+void R_ShadowMapBuildClipPlanes( const idPlane lightProject[4], idPlane clipPlanes[4] ) {
+	const float projectionPad = R_ShadowMapProjectionPad();
+	const float projectionScale = R_ShadowMapProjectionScale( projectionPad );
+
+	for ( int i = 0; i < 4; i++ ) {
+		clipPlanes[0][i] = ( lightProject[0][i] * 2.0f - lightProject[2][i] ) * projectionScale;
+		clipPlanes[1][i] = ( lightProject[1][i] * 2.0f - lightProject[2][i] ) * projectionScale;
+		clipPlanes[2][i] = lightProject[3][i];
+		clipPlanes[3][i] = lightProject[2][i];
+	}
+}
+
+void R_ShadowMapClipPlanesToGLMatrix( const idPlane clipPlanes[4], float matrix[16] ) {
+	matrix[0] = clipPlanes[0][0];
+	matrix[4] = clipPlanes[0][1];
+	matrix[8] = clipPlanes[0][2];
+	matrix[12] = clipPlanes[0][3];
+
+	matrix[1] = clipPlanes[1][0];
+	matrix[5] = clipPlanes[1][1];
+	matrix[9] = clipPlanes[1][2];
+	matrix[13] = clipPlanes[1][3];
+
+	matrix[2] = 0.0f;
+	matrix[6] = 0.0f;
+	matrix[10] = 0.0f;
+	matrix[14] = 0.0f;
+
+	matrix[3] = clipPlanes[3][0];
+	matrix[7] = clipPlanes[3][1];
+	matrix[11] = clipPlanes[3][2];
+	matrix[15] = clipPlanes[3][3];
+}
+
+idVec4 R_ShadowMapBuildAtlasRect( const int cascadeIndex, const int atlasDiv ) {
+	if ( atlasDiv <= 1 ) {
+		return idVec4( 0.0f, 0.0f, 1.0f, 1.0f );
+	}
+
+	const float invAtlasDiv = 1.0f / atlasDiv;
+	const int tileX = cascadeIndex % atlasDiv;
+	const int tileY = cascadeIndex / atlasDiv;
+	return idVec4(
+		tileX * invAtlasDiv,
+		tileY * invAtlasDiv,
+		( tileX + 1 ) * invAtlasDiv,
+		( tileY + 1 ) * invAtlasDiv );
+}
+
+static void R_ShadowMapInitializeProjectedState( shadowMapProjectedLightState_t &state, const idPlane baseClipPlanes[4], const int cascadeCount, const int tileSize ) {
+	state.valid = true;
+	state.projectionPad = R_ShadowMapProjectionPad();
+	state.projectionScale = R_ShadowMapProjectionScale( state.projectionPad );
+	state.cascadeCount = idMath::ClampInt( 1, SHADOWMAP_PROJECTED_MAX_CASCADES, cascadeCount );
+	state.atlasDiv = state.cascadeCount > 1 ? 2 : 1;
+	state.tileSize = tileSize;
+	for ( int planeIndex = 0; planeIndex < 4; planeIndex++ ) {
+		state.baseClipPlanes[planeIndex] = baseClipPlanes[planeIndex];
+	}
+	R_ShadowMapClipPlanesToGLMatrix( state.baseClipPlanes, state.baseShadowMatrix );
+
+	for ( int cascadeIndex = 0; cascadeIndex < SHADOWMAP_PROJECTED_MAX_CASCADES; cascadeIndex++ ) {
+		for ( int planeIndex = 0; planeIndex < 4; planeIndex++ ) {
+			state.clipPlanes[cascadeIndex][planeIndex] = baseClipPlanes[planeIndex];
+		}
+		state.atlasRect[cascadeIndex] = R_ShadowMapBuildAtlasRect( cascadeIndex, state.atlasDiv );
+		state.splitDepths[cascadeIndex] = 1.0e30f;
+		state.biasScale[cascadeIndex] = 1.0f;
+		state.texelDepthBias[cascadeIndex] = 0.0f;
+		state.worldTexelSize[cascadeIndex] = 0.0f;
+		state.sliceNear[cascadeIndex] = 0.0f;
+		state.sliceFar[cascadeIndex] = 0.0f;
+		state.depthRange[cascadeIndex] = 0.0f;
+		state.clipZExtent[cascadeIndex] = 0.0f;
+	}
+}
+
+static float R_ShadowMapViewNear( const viewDef_t *viewDef ) {
+	float zNear = r_znear.GetFloat();
+	if ( viewDef != NULL && viewDef->renderView.cramZNear ) {
+		zNear *= 0.25f;
+	}
+	return Max( zNear, 0.25f );
+}
+
+static float R_ShadowMapCascadeDistanceForView( const viewDef_t *viewDef ) {
+	const float zNear = R_ShadowMapViewNear( viewDef );
+	return Max( r_shadowMapCascadeDistance.GetFloat(), zNear + 32.0f );
+}
+
+static void R_ShadowMapGetViewExtents( const viewDef_t *viewDef, float &zNear, float &xmin, float &xmax, float &ymin, float &ymax ) {
+	const renderView_t &renderView = viewDef->renderView;
+
+	zNear = R_ShadowMapViewNear( viewDef );
+	if ( renderView.asymmetricFov ) {
+		// a VR eye: cascades fit the eye's own off-axis frustum
+		xmin = zNear * renderView.fovTanLeft;
+		xmax = zNear * renderView.fovTanRight;
+		ymin = zNear * renderView.fovTanDown;
+		ymax = zNear * renderView.fovTanUp;
+		return;
+	}
+	ymax = zNear * tan( renderView.fov_y * idMath::PI / 360.0f );
+	ymin = -ymax;
+
+	xmax = zNear * tan( renderView.fov_x * idMath::PI / 360.0f );
+	xmin = -xmax;
+
+	if ( tr_levelshotProjectionShiftActive ) {
+		// Cascades fit the whole levelshot tile, never one of its regions: a
+		// region's narrower frustum gave its cascades smaller crops, finer
+		// texels and other biases, and the same surface came out shadowed in a
+		// one-pass capture and lit in a region-split one. The tile's extents
+		// are the region's divided by its share of the tile, about the tile's
+		// own shift; outside regions that share is 1 and the shift the view's.
+		const float halfWidth = 0.5f * ( xmax - xmin ) / tr_levelshotRegionScaleX;
+		const float halfHeight = 0.5f * ( ymax - ymin ) / tr_levelshotRegionScaleY;
+		const float centerX = halfWidth * tr_levelshotTileShiftX;
+		const float centerY = halfHeight * tr_levelshotTileShiftY;
+		xmin = centerX - halfWidth;
+		xmax = centerX + halfWidth;
+		ymin = centerY - halfHeight;
+		ymax = centerY + halfHeight;
+	}
+}
+
+static void R_ShadowMapBuildSliceCorners( const viewDef_t *viewDef, const float sliceNear, const float sliceFar, idVec3 corners[8] ) {
+	const renderView_t &renderView = viewDef->renderView;
+	const idVec3 &origin = renderView.vieworg;
+	const idVec3 &forward = renderView.viewaxis[0];
+	const idVec3 &left = renderView.viewaxis[1];
+	const idVec3 &up = renderView.viewaxis[2];
+	float zNear, xmin, xmax, ymin, ymax;
+
+	R_ShadowMapGetViewExtents( viewDef, zNear, xmin, xmax, ymin, ymax );
+
+	const float depths[2] = { sliceNear, sliceFar };
+	for ( int depthIndex = 0; depthIndex < 2; depthIndex++ ) {
+		const float depth = depths[depthIndex];
+		const idVec3 center = origin + forward * depth;
+		const float depthScale = depth / Max( zNear, idMath::FLOAT_EPSILON );
+		const float leftExtent = xmax * depthScale;
+		const float rightExtent = xmin * depthScale;
+		const float topExtent = ymax * depthScale;
+		const float bottomExtent = ymin * depthScale;
+		const int baseIndex = depthIndex * 4;
+
+		corners[baseIndex + 0] = center + left * leftExtent + up * topExtent;
+		corners[baseIndex + 1] = center + left * rightExtent + up * topExtent;
+		corners[baseIndex + 2] = center + left * rightExtent + up * bottomExtent;
+		corners[baseIndex + 3] = center + left * leftExtent + up * bottomExtent;
+	}
+}
+
+static int R_ShadowMapBuildSliceSamplePoints( const viewDef_t *viewDef, const float sliceNear, const float sliceFar, idVec3 samplePoints[SHADOWMAP_PROJECTED_CASCADE_SAMPLE_POINT_COUNT] ) {
+	idVec3 corners[8];
+	R_ShadowMapBuildSliceCorners( viewDef, sliceNear, sliceFar, corners );
+
+	for ( int i = 0; i < 8; i++ ) {
+		samplePoints[i] = corners[i];
+	}
+
+	const idVec3 nearCenter = ( corners[0] + corners[1] + corners[2] + corners[3] ) * 0.25f;
+	const idVec3 farCenter = ( corners[4] + corners[5] + corners[6] + corners[7] ) * 0.25f;
+	int sampleCount = 8;
+	samplePoints[sampleCount++] = nearCenter;
+	samplePoints[sampleCount++] = farCenter;
+	samplePoints[sampleCount++] = ( nearCenter + farCenter ) * 0.5f;
+
+	for ( int i = 0; i < 4; i++ ) {
+		const int next = ( i + 1 ) & 3;
+		samplePoints[sampleCount++] = ( corners[i] + corners[next] ) * 0.5f;
+		samplePoints[sampleCount++] = ( corners[i + 4] + corners[next + 4] ) * 0.5f;
+		samplePoints[sampleCount++] = ( corners[i] + corners[i + 4] ) * 0.5f;
+	}
+
+	return sampleCount;
+}
+
+static float R_ShadowMapWorldTexelSizeFromSamples( const idVec3 *samplePoints, const int sampleCount, const int tileSize ) {
+	if ( samplePoints == NULL || sampleCount <= 0 || tileSize <= 0 ) {
+		return 0.0f;
+	}
+
+	idBounds bounds;
+	bounds.Clear();
+	for ( int i = 0; i < sampleCount; i++ ) {
+		bounds.AddPoint( samplePoints[i] );
+	}
+
+	const idVec3 size = bounds[1] - bounds[0];
+	const float maxExtent = Max( Max( idMath::Fabs( size.x ), idMath::Fabs( size.y ) ), idMath::Fabs( size.z ) );
+	return maxExtent / Max( 1, tileSize );
+}
+
+static float R_ShadowMapSliceWorldTexelSize( const viewDef_t *viewDef, const float sliceNear, const float sliceFar, const int tileSize ) {
+	if ( viewDef == NULL ) {
+		return 0.0f;
+	}
+
+	idVec3 samplePoints[SHADOWMAP_PROJECTED_CASCADE_SAMPLE_POINT_COUNT];
+	const int sampleCount = R_ShadowMapBuildSliceSamplePoints( viewDef, sliceNear, sliceFar, samplePoints );
+	return R_ShadowMapWorldTexelSizeFromSamples( samplePoints, sampleCount, tileSize );
+}
+
+// World width of the projected light's frustum at its far plane: the authored
+// projection spans +-right / +-up around the target axis. Projected (spot)
+// lights never populate lightRadius, so this is their only footprint source.
+// Parallel lights use the orthographic footprint of their radius box.
+static float R_ShadowMapProjectedFarPlaneWidth( const viewLight_t *vLight ) {
+	if ( vLight == NULL || vLight->lightDef == NULL ) {
+		return 0.0f;
+	}
+	const renderLight_t &parms = vLight->lightDef->parms;
+	idPlane distantPlanes[4];
+	float distantWidth = 0.0f;
+	if ( R_ShadowMapBuildDistantPointClipPlanes( vLight, distantPlanes, &distantWidth ) ) {
+		return distantWidth;
+	}
+	if ( parms.parallel ) {
+		return 2.0f * Max( Max( idMath::Fabs( parms.lightRadius[0] ), idMath::Fabs( parms.lightRadius[1] ) ), idMath::Fabs( parms.lightRadius[2] ) );
+	}
+	if ( parms.pointLight ) {
+		return 0.0f;
+	}
+	return 2.0f * Max( parms.right.Length(), parms.up.Length() );
+}
+
+// Parallel (sun) lights fake their origin 100000 units away, so the point
+// cube path's radial depth saturates and their authored lightProject is a
+// point-light box mapping - neither can produce a usable shadow map.
+// Synthesize an orthographic projection in the shared clip-plane form
+// instead: S/T rows map the light volume's extent across the two axes
+// perpendicular to the light direction, the Q row is the constant 1 (no
+// divide, so no projective w instability anywhere in the fit), and the depth
+// row is a falloff plane along the light direction - exactly the convention
+// every caster/receiver path already speaks. The existing CSM crop, snapping,
+// and blend machinery then applies unchanged.
+bool R_ShadowMapBuildParallelClipPlanes( const viewLight_t *vLight, idPlane clipPlanes[4] ) {
+	if ( vLight == NULL || vLight->lightDef == NULL || !vLight->lightDef->parms.parallel ) {
+		return false;
+	}
+	const idRenderLightLocal *lightDef = vLight->lightDef;
+
+	idVec3 dir = lightDef->parms.lightCenter;
+	if ( dir.Normalize() < idMath::FLOAT_EPSILON ) {
+		// tr_lightrun defaults unspecified parallel directions to straight up
+		dir.Set( 0.0f, 0.0f, 1.0f );
+	}
+	// light rays travel opposite the authored direction (globalLightOrigin
+	// sits at origin + dir * 100000), so stored depth increases along -dir
+	const idVec3 depthAxis = -dir;
+	idVec3 right, up;
+	depthAxis.NormalVectors( right, up );
+
+	idBounds bounds;
+	if ( lightDef->frustumTris != NULL && !lightDef->frustumTris->bounds.IsCleared() ) {
+		bounds = lightDef->frustumTris->bounds;
+	} else {
+		const idVec3 radius(
+			idMath::Fabs( lightDef->parms.lightRadius[0] ),
+			idMath::Fabs( lightDef->parms.lightRadius[1] ),
+			idMath::Fabs( lightDef->parms.lightRadius[2] ) );
+		bounds[0] = lightDef->parms.origin - radius;
+		bounds[1] = lightDef->parms.origin + radius;
+	}
+
+	float minR = idMath::INFINITY, maxR = -idMath::INFINITY;
+	float minU = idMath::INFINITY, maxU = -idMath::INFINITY;
+	float minD = idMath::INFINITY, maxD = -idMath::INFINITY;
+	for ( int corner = 0; corner < 8; corner++ ) {
+		const idVec3 point(
+			bounds[( corner >> 0 ) & 1][0],
+			bounds[( corner >> 1 ) & 1][1],
+			bounds[( corner >> 2 ) & 1][2] );
+		const float r = point * right;
+		const float u = point * up;
+		const float d = point * depthAxis;
+		minR = Min( minR, r ); maxR = Max( maxR, r );
+		minU = Min( minU, u ); maxU = Max( maxU, u );
+		minD = Min( minD, d ); maxD = Max( maxD, d );
+	}
+
+	// apply the shared projection pad so filtering slack matches the
+	// projected path's padded planes
+	const float pad = R_ShadowMapProjectionPad();
+	const float halfR = Max( 1.0f, ( maxR - minR ) * 0.5f ) * ( 1.0f + pad * 2.0f );
+	const float halfU = Max( 1.0f, ( maxU - minU ) * 0.5f ) * ( 1.0f + pad * 2.0f );
+	const float extentD = Max( 1.0f, maxD - minD );
+	const float centerR = ( maxR + minR ) * 0.5f;
+	const float centerU = ( maxU + minU ) * 0.5f;
+
+	// S row: dot(p, right/halfR) - centerR/halfR in [-1,1]; T row likewise
+	clipPlanes[0].SetNormal( right / halfR );
+	clipPlanes[0][3] = -centerR / halfR;
+	clipPlanes[1].SetNormal( up / halfU );
+	clipPlanes[1][3] = -centerU / halfU;
+	// depth row: [0,1] across the lit volume along the light direction
+	clipPlanes[2].SetNormal( depthAxis / extentD );
+	clipPlanes[2][3] = -minD / extentD;
+	// orthographic w: constant 1
+	clipPlanes[3].SetNormal( idVec3( 0.0f, 0.0f, 0.0f ) );
+	clipPlanes[3][3] = 1.0f;
+	return true;
+}
+
+bool R_ShadowMapBuildDistantPointClipPlanes( const viewLight_t *vLight, idPlane clipPlanes[4], float *farWidth ) {
+	if ( vLight == NULL || vLight->lightDef == NULL
+		|| !R_ShadowMapUsesDistantPointProjection( vLight->lightDef->parms ) ) {
+		return false;
+	}
+	const renderLight_t &parms = vLight->lightDef->parms;
+	const idVec3 origin = vLight->globalLightOrigin;
+	idVec3 forward = parms.origin - origin;
+	// A wide source looks down the axis whose face it stands outside of, not
+	// at the box centre: from there the whole box lies in front of it, each
+	// corner at least the source's distance off that face.
+	float wideSign = 1.0f;
+	const int wideAxis = R_ShadowMapWideSourceAxis( parms, &wideSign );
+	if ( wideAxis >= 0 ) {
+		forward = parms.axis[wideAxis] * wideSign;
+	}
+	if ( forward.Normalize() <= idMath::FLOAT_EPSILON ) {
+		return false;
+	}
+	idVec3 right, up;
+	forward.NormalVectors( right, up );
+	float minS = idMath::INFINITY, maxS = -idMath::INFINITY;
+	float minT = idMath::INFINITY, maxT = -idMath::INFINITY;
+	float farDepth = 1.0f;
+	for ( int corner = 0; corner < 8; ++corner ) {
+		const idVec3 local(
+			( corner & 1 ) ? parms.lightRadius.x : -parms.lightRadius.x,
+			( corner & 2 ) ? parms.lightRadius.y : -parms.lightRadius.y,
+			( corner & 4 ) ? parms.lightRadius.z : -parms.lightRadius.z );
+		const idVec3 delta = parms.origin + local * parms.axis - origin;
+		const float depth = delta * forward;
+		if ( depth <= 0.0f ) {
+			return false;
+		}
+		const float s = ( delta * right ) / depth;
+		const float t = ( delta * up ) / depth;
+		minS = Min( minS, s ); maxS = Max( maxS, s );
+		minT = Min( minT, t ); maxT = Max( maxT, t );
+		farDepth = Max( farDepth, depth );
+	}
+	const float pad = 1.0f + 2.0f * R_ShadowMapProjectionPad();
+	const float halfS = Max( ( maxS - minS ) * 0.5f * pad, 0.001f );
+	const float halfT = Max( ( maxT - minT ) * 0.5f * pad, 0.001f );
+	// XY divides by forward depth, preserving the point source's rays. The
+	// projected depth contract stores Z without dividing by W, so use a linear
+	// depth from the source, including blockers before the radius box.
+	const idVec3 rows[4] = {
+		( right - forward * ( ( minS + maxS ) * 0.5f ) ) / halfS,
+		( up - forward * ( ( minT + maxT ) * 0.5f ) ) / halfT,
+		forward / farDepth,
+		forward
+	};
+	for ( int row = 0; row < 4; ++row ) {
+		clipPlanes[row].SetNormal( rows[row] );
+		clipPlanes[row][3] = -( origin * rows[row] );
+	}
+	if ( farWidth != NULL ) {
+		*farWidth = 2.0f * Max( halfS, halfT ) * farDepth;
+	}
+	return true;
+}
+
+// Single authority for a light's base shadow projection: parallel and distant
+// point sources get synthesized planes; other lights keep the padded authored
+// projection. Both the state builder and the parity validators must call
+// this so planner and ARB2 can never disagree about the contract.
+void R_ShadowMapBuildBaseClipPlanesForLight( const viewLight_t *vLight, idPlane clipPlanes[4] ) {
+	if ( vLight == NULL ) {
+		for ( int planeIndex = 0; planeIndex < 4; planeIndex++ ) {
+			clipPlanes[planeIndex].Zero();
+		}
+		return;
+	}
+	if ( !R_ShadowMapBuildParallelClipPlanes( vLight, clipPlanes )
+		&& !R_ShadowMapBuildDistantPointClipPlanes( vLight, clipPlanes ) ) {
+		R_ShadowMapBuildClipPlanes( vLight->lightProject, clipPlanes );
+	}
+}
+
+bool R_ShadowMapClipPlanesMirrorWinding( const idPlane clipPlanes[4] ) {
+	const idVec3 s = clipPlanes[0].Normal();
+	const idVec3 t = clipPlanes[1].Normal();
+	// the direction the light travels: the divide row of a perspective map, or
+	// the depth row of an orthographic one, whose divide row is the constant 1
+	idVec3 away = clipPlanes[3].Normal();
+	if ( away.LengthSqr() <= 0.0f ) {
+		away = clipPlanes[2].Normal();
+	}
+	const double determinant =
+		static_cast<double>( s.x ) * ( static_cast<double>( t.y ) * away.z - static_cast<double>( t.z ) * away.y )
+		- static_cast<double>( s.y ) * ( static_cast<double>( t.x ) * away.z - static_cast<double>( t.z ) * away.x )
+		+ static_cast<double>( s.z ) * ( static_cast<double>( t.x ) * away.y - static_cast<double>( t.y ) * away.x );
+	// a degenerate projection has no picture to mirror
+	return determinant < 0.0;
+}
+
+// For the two synthesized projections, parallel and distant point, the
+// determinant calls the picture mirrored (their axes come from NormalVectors,
+// a left-handed pair), and the faces a caster pass kept on that verdict were
+// measured to be the reverse of the ones asked for: open geometry stored its
+// light-facing triangles and sealed hulls their far shell
+// (shadowmapping-audit-2026-11-09.md, "What the stock volumes hold"). With
+// the verdict turned, mcc_landing's light_9083 drawn from whole world
+// surfaces goes from 48.9% of a view shadowed where stencil lights to 0.01%,
+// the same as from its prelight caps. Authored projectors keep the
+// determinant, which measures right for them (storage2's alarm lights, hub2's
+// light_7984). With r_shadowMapDistantFarShell 0 the earlier verdict stands.
+bool R_ShadowMapLightMirrorsCasterWinding( const viewLight_t *vLight ) {
+	if ( vLight == NULL || R_ClassifyShadowMapLight( vLight ).pointLight ) {
+		return false;
+	}
+	idPlane clipPlanes[4];
+	R_ShadowMapBuildBaseClipPlanesForLight( vLight, clipPlanes );
+	const bool mirrored = R_ShadowMapClipPlanesMirrorWinding( clipPlanes );
+	return R_ShadowMapLightStoresFarShell( vLight ) ? !mirrored : mirrored;
+}
+
+extern idCVar r_shadowMapDistantFarShellBias;
+
+// World distance over which the stored falloff depth spans 0..1. The depth
+// row is the authored falloff plane (clipPlanes[2] = lightProject[3]), whose
+// normal length is the reciprocal of that distance. This is the one true
+// normalization for converting world-space bias into stored-depth units; it
+// is identical for every cascade because the depth row is never cropped.
+static float R_ShadowMapFalloffDepthExtent( const idPlane baseClipPlanes[4] ) {
+	const idVec3 falloffNormal = baseClipPlanes[2].Normal();
+	const float normalLength = falloffNormal.Length();
+	if ( normalLength <= idMath::FLOAT_EPSILON ) {
+		return 1.0f;
+	}
+	return Max( 1.0f, 1.0f / normalLength );
+}
+
+static float R_ShadowMapLightWorldTexelSize( const viewLight_t *vLight, const int tileSize ) {
+	if ( vLight == NULL || tileSize <= 0 ) {
+		return 0.0f;
+	}
+
+	idVec3 radius = vLight->lightRadius;
+	if ( vLight->lightDef != NULL ) {
+		const renderLight_t &parms = vLight->lightDef->parms;
+		radius[0] = Max( idMath::Fabs( radius[0] ), idMath::Fabs( parms.lightRadius[0] ) + idMath::Fabs( parms.lightCenter[0] ) );
+		radius[1] = Max( idMath::Fabs( radius[1] ), idMath::Fabs( parms.lightRadius[1] ) + idMath::Fabs( parms.lightCenter[1] ) );
+		radius[2] = Max( idMath::Fabs( radius[2] ), idMath::Fabs( parms.lightRadius[2] ) + idMath::Fabs( parms.lightCenter[2] ) );
+	}
+
+	float maxExtent = Max( Max( idMath::Fabs( radius.x ), idMath::Fabs( radius.y ) ), idMath::Fabs( radius.z ) ) * 2.0f;
+	maxExtent = Max( maxExtent, R_ShadowMapProjectedFarPlaneWidth( vLight ) );
+	return maxExtent / Max( 1, tileSize );
+}
+
+// Cascade texel footprint from the fitted light-space crop: crop NDC width
+// mapped back through the far-plane world width. Conservative (texels shrink
+// toward the light apex) and tied to the actual shadow-map texel grid,
+// unlike the camera-slice AABB which overestimates for rotated frusta.
+static float R_ShadowMapCascadeCropWorldTexelSize( const viewLight_t *vLight, const idVec3 &ndcMins, const idVec3 &ndcMaxs, const int tileSize ) {
+	const float farWidth = R_ShadowMapProjectedFarPlaneWidth( vLight );
+	if ( farWidth <= 0.0f || tileSize <= 0 ) {
+		return 0.0f;
+	}
+	const float cropNdcWidth = Max( ndcMaxs.x - ndcMins.x, ndcMaxs.y - ndcMins.y );
+	return farWidth * cropNdcWidth * 0.5f / Max( 1, tileSize );
+}
+
+float R_ShadowMapTexelDepthBias( const float worldTexelSize, const float depthRange ) {
+	if ( worldTexelSize <= 0.0f || depthRange <= 0.0f ) {
+		return 0.0f;
+	}
+	return Max( 0.0f, r_shadowMapTexelBiasScale.GetFloat() ) * worldTexelSize / Max( depthRange, 1.0f );
+}
+
+float R_ShadowMapTexelDepthStep( const float worldTexelSize, const float depthRange ) {
+	if ( worldTexelSize <= 0.0f || depthRange <= 0.0f ) {
+		return 0.0f;
+	}
+	return worldTexelSize / Max( depthRange, 1.0f );
+}
+
+void R_ShadowMapProjectedTexelDepthSteps( const shadowMapProjectedLightState_t &state, float steps[SHADOWMAP_PROJECTED_MAX_CASCADES] ) {
+	// the steps size the receiver's texel bias and its filter taps' bias
+	const float scale = Max( 0.0f, state.receiverBiasScale );
+	for ( int cascadeIndex = 0; cascadeIndex < SHADOWMAP_PROJECTED_MAX_CASCADES; cascadeIndex++ ) {
+		steps[cascadeIndex] = cascadeIndex < state.cascadeCount
+			? R_ShadowMapTexelDepthStep( state.worldTexelSize[cascadeIndex], state.depthRange[cascadeIndex] ) * scale
+			: 0.0f;
+	}
+}
+
+// The part of a clip row's normal that lies across the depth row's normal:
+// the row's change per world unit for a move that keeps w constant.
+static float R_ShadowMapRowAcrossDepthLength( const idVec3 &row, const idVec3 &depthAxis ) {
+	const float axisLengthSqr = depthAxis.LengthSqr();
+	if ( axisLengthSqr <= 0.0f ) {
+		return row.Length();
+	}
+	return ( row - depthAxis * ( ( row * depthAxis ) / axisLengthSqr ) ).Length();
+}
+
+// World texel per unit of w for a perspective cascade. A point at depth w
+// moved across the depth row by d changes S by |S across| * d / w; one texel
+// is 2 / tileSize of clip space, so it spans w * 2 / ( tileSize * |S across| )
+// world units, and the coarser of S and T sets the texel. A cascade crop
+// scales S and T and adds multiples of the depth row, which the measure
+// ignores, so the same formula holds for the base map and every crop. An
+// orthographic map has no depth row normal (w is the constant 1): 0.
+static float R_ShadowMapPerspectiveTexelPerDepth( const idPlane clipPlanes[4], const int tileSize ) {
+	const idVec3 depthAxis = clipPlanes[3].Normal();
+	if ( tileSize <= 0 || depthAxis.LengthSqr() <= idMath::FLOAT_EPSILON ) {
+		return 0.0f;
+	}
+	const float sAcross = R_ShadowMapRowAcrossDepthLength( clipPlanes[0].Normal(), depthAxis );
+	const float tAcross = R_ShadowMapRowAcrossDepthLength( clipPlanes[1].Normal(), depthAxis );
+	const float across = Min( sAcross, tAcross );
+	if ( across <= idMath::FLOAT_EPSILON ) {
+		return 0.0f;
+	}
+	return 2.0f / ( static_cast<float>( tileSize ) * across );
+}
+
+float R_ShadowMapProjectedNormalOffsetWorld( const shadowMapProjectedLightState_t &state, const int cascadeIndex, const float normalOffsetScale, const bool depthScaled ) {
+	if ( cascadeIndex < 0 || cascadeIndex >= SHADOWMAP_PROJECTED_MAX_CASCADES ) {
+		return 0.0f;
+	}
+	const float scale = Max( 0.0f, normalOffsetScale ) * Max( 0.0f, state.receiverBiasScale );
+	if ( depthScaled && scale > 0.0f && state.texelPerDepth[cascadeIndex] > 0.0f ) {
+		return -( state.texelPerDepth[cascadeIndex] * scale );
+	}
+	return state.worldTexelSize[cascadeIndex] * scale;
+}
+
+static void R_ShadowMapTransformPointToClip( const idVec3 &point, const idPlane clipPlanes[4], idVec4 &clip ) {
+	for ( int i = 0; i < 4; i++ ) {
+		clip[i] = point[0] * clipPlanes[i][0] + point[1] * clipPlanes[i][1] + point[2] * clipPlanes[i][2] + clipPlanes[i][3];
+	}
+}
+
+// The cascade extent is quantized to a coarse geometric ladder so the crop's
+// scale - and with it the whole cascade texel grid - changes only when the
+// fitted bounds grow or shrink past a ladder step, instead of breathing with
+// every camera movement. Snapping the center alone cannot stabilize a crop
+// whose texel size changes each frame.
+static const float SHADOWMAP_CASCADE_EXTENT_LADDER = 1.25f;
+
+float R_ShadowMapQuantizeCascadeExtent( const float rawExtent, const int tileSize ) {
+	const float minExtent = 2.0f / Max( 1, tileSize );
+	if ( rawExtent <= minExtent ) {
+		return minExtent;
+	}
+	if ( rawExtent >= 1.0f ) {
+		return 1.0f;
+	}
+	const float steps = ceil( log( rawExtent / minExtent ) / log( SHADOWMAP_CASCADE_EXTENT_LADDER ) - 1.0e-4f );
+	return Min( 1.0f, minExtent * idMath::Pow( SHADOWMAP_CASCADE_EXTENT_LADDER, steps ) );
+}
+
+// One cascade texel spans (2 * extent / tileSize) in base NDC. Snapping the
+// crop center to that grid makes camera translation move the crop by whole
+// cascade texels, so resampled shadow edges cannot crawl. The previous code
+// snapped to the BASE projection's texel grid (2 / tileSize), which moves
+// the cascade grid by a fractional number of cascade texels per step and
+// therefore never stopped the shimmer it was meant to fix.
+float R_ShadowMapSnapCascadeCenter( const float rawCenter, const float quantizedExtent, const int tileSize ) {
+	const float snapStep = 2.0f * Max( quantizedExtent, 1.0e-6f ) / Max( 1, tileSize );
+	return floor( rawCenter / snapStep + 0.5f ) * snapStep;
+}
+
+static void R_ShadowMapFitCascadeAxis( float &minimum, float &maximum,
+		const float filterGuard, const int tileSize, const bool stabilize ) {
+	// Only the intersection with the light projection needs coverage. Clipping
+	// after quantization could shrink the crop and change its texel scale.
+	minimum = idMath::ClampFloat( -1.0f, 1.0f, minimum );
+	maximum = idMath::ClampFloat( -1.0f, 1.0f, maximum );
+	float center = ( minimum + maximum ) * 0.5f;
+	float extent = Max( ( maximum - minimum ) * 0.5f + filterGuard,
+		2.0f / Max( 1, tileSize ) );
+	if ( stabilize ) {
+		// Reserve half a final texel for center snapping in addition to the
+		// filter guard: e >= rawExtent + guard + e / tileSize.
+		extent = R_ShadowMapQuantizeCascadeExtent(
+			extent / ( 1.0f - 1.0f / Max( 2, tileSize ) ), tileSize );
+		center = R_ShadowMapSnapCascadeCenter( center, extent, tileSize );
+		// Translate a boundary crop back into the projection; never trim it.
+		center = idMath::ClampFloat( -1.0f + extent, 1.0f - extent, center );
+		minimum = center - extent;
+		maximum = center + extent;
+	} else {
+		minimum = Max( -1.0f, center - extent );
+		maximum = Min( 1.0f, center + extent );
+	}
+}
+
+static float R_ShadowMapProjectedKernelGuardNDC( const viewLight_t *vLight, const int tileSize ) {
+	const float texelStep = 2.0f / Max( 1, tileSize );
+	const shadowMapProjectedFilterSettings_t filterSettings = R_ShadowMapProjectedFilterSettings( vLight );
+	// Match shadow_interaction.fs::ShadowAtlasGuardBand exactly.  In PCSS mode
+	// the blocker search / maximum penumbra, not the base PCF radius, is the
+	// authoritative bound.
+	const float kernelRadius = Max( 0.5f, filterSettings.effectiveFilterRadius + 0.75f );
+	return texelStep * kernelRadius;
+}
+
+static bool R_ShadowMapBuildCascadeBounds( const viewLight_t *vLight, const idPlane baseClipPlanes[4], const viewDef_t *viewDef, const float sliceNear, const float sliceFar, const int tileSize, shadowMapProjectedCascadeFit_t &fit, idVec3 &ndcMins, idVec3 &ndcMaxs ) {
+	idVec3 samplePoints[SHADOWMAP_PROJECTED_CASCADE_SAMPLE_POINT_COUNT];
+	const int sampleCount = R_ShadowMapBuildSliceSamplePoints( viewDef, sliceNear, sliceFar, samplePoints );
+
+	fit.sampleCount = sampleCount;
+	fit.validPoints = 0;
+	fit.skippedPoints = 0;
+	fit.positiveWPoints = 0;
+	fit.negativeWPoints = 0;
+	fit.nearZeroWPoints = 0;
+	fit.nanWPoints = 0;
+	fit.invalidNdcPoints = 0;
+	fit.mixedWSigns = false;
+	fit.collapsedBounds = false;
+	fit.fallbackReason = SHADOWMAP_PROJECTED_FALLBACK_NONE;
+	ndcMins.Set( 1.0e30f, 1.0e30f, 1.0e30f );
+	ndcMaxs.Set( -1.0e30f, -1.0e30f, -1.0e30f );
+	const float wEpsilon = 1.0e-5f;
+
+	for ( int i = 0; i < sampleCount; i++ ) {
+		idVec4 clip;
+		R_ShadowMapTransformPointToClip( samplePoints[i], baseClipPlanes, clip );
+		if ( clip.w != clip.w ) {
+			fit.nanWPoints++;
+			fit.skippedPoints++;
+			continue;
+		}
+
+		if ( clip.w > wEpsilon ) {
+			fit.positiveWPoints++;
+		} else if ( clip.w < -wEpsilon ) {
+			fit.negativeWPoints++;
+		} else {
+			fit.nearZeroWPoints++;
+		}
+
+		if ( clip.w <= wEpsilon ) {
+			fit.skippedPoints++;
+			continue;
+		}
+
+		const float invW = 1.0f / clip.w;
+		idVec3 ndc( clip.x * invW, clip.y * invW, clip.z );
+		if ( ndc.x != ndc.x || ndc.y != ndc.y || ndc.z != ndc.z ) {
+			fit.invalidNdcPoints++;
+			fit.skippedPoints++;
+			continue;
+		}
+
+		for ( int axis = 0; axis < 3; axis++ ) {
+			ndcMins[axis] = Min( ndcMins[axis], ndc[axis] );
+			ndcMaxs[axis] = Max( ndcMaxs[axis], ndc[axis] );
+		}
+		fit.validPoints++;
+	}
+
+	fit.mixedWSigns = ( fit.positiveWPoints > 0 && fit.negativeWPoints > 0 );
+
+	if ( fit.validPoints < 4 ) {
+		fit.fallbackReason = SHADOWMAP_PROJECTED_FALLBACK_INSUFFICIENT_VALID_SAMPLES;
+		return false;
+	}
+
+	// the authored projection pad is already baked into the base clip planes
+	// (R_ShadowMapBuildClipPlanes scales S/T by projectionScale); re-applying
+	// it to fitted extents compounded to ~30% wasted crop resolution at the
+	// default pad. Cascades only add the filter kernel guard.
+	const float filterGuard = R_ShadowMapProjectedKernelGuardNDC( vLight, tileSize );
+	R_ShadowMapFitCascadeAxis( ndcMins.x, ndcMaxs.x, filterGuard,
+		tileSize, r_shadowMapCascadeStabilize.GetBool() );
+	R_ShadowMapFitCascadeAxis( ndcMins.y, ndcMaxs.y, filterGuard,
+		tileSize, r_shadowMapCascadeStabilize.GetBool() );
+	const float centerZ = ( ndcMins.z + ndcMaxs.z ) * 0.5f;
+	const float extentZ = Max( ( ndcMaxs.z - ndcMins.z ) * 0.5f, 0.001f );
+	ndcMins.z = idMath::ClampFloat( 0.0f, 1.0f, centerZ - extentZ );
+	ndcMaxs.z = idMath::ClampFloat( 0.0f, 1.0f, centerZ + extentZ );
+
+	if ( ndcMaxs.x - ndcMins.x <= 1.0e-4f || ndcMaxs.y - ndcMins.y <= 1.0e-4f ) {
+		fit.collapsedBounds = true;
+		fit.fallbackReason = SHADOWMAP_PROJECTED_FALLBACK_COLLAPSED_BOUNDS;
+		return false;
+	}
+
+	fit.valid = true;
+	return true;
+}
+
+static void R_ShadowMapBuildCascadeClipPlanes( const idPlane baseClipPlanes[4], const idVec3 &ndcMins, const idVec3 &ndcMaxs, idPlane cascadeClipPlanes[4] ) {
+	const float scaleX = 2.0f / ( ndcMaxs.x - ndcMins.x );
+	const float scaleY = 2.0f / ( ndcMaxs.y - ndcMins.y );
+	const float offsetX = -( ndcMaxs.x + ndcMins.x ) / ( ndcMaxs.x - ndcMins.x );
+	const float offsetY = -( ndcMaxs.y + ndcMins.y ) / ( ndcMaxs.y - ndcMins.y );
+
+	for ( int i = 0; i < 4; i++ ) {
+		cascadeClipPlanes[0][i] = baseClipPlanes[0][i] * scaleX + baseClipPlanes[3][i] * offsetX;
+		cascadeClipPlanes[1][i] = baseClipPlanes[1][i] * scaleY + baseClipPlanes[3][i] * offsetY;
+		cascadeClipPlanes[2][i] = baseClipPlanes[2][i];
+		cascadeClipPlanes[3][i] = baseClipPlanes[3][i];
+	}
+}
+
+static float R_ShadowMapCascadeBiasScale( const idVec3 &ndcMins, const idVec3 &ndcMaxs ) {
+	const float xyExtent = Max( ndcMaxs.x - ndcMins.x, ndcMaxs.y - ndcMins.y );
+	const float zExtent = ndcMaxs.z - ndcMins.z;
+	const float footprintScale = xyExtent * 0.5f;
+	const float depthScale = Max( zExtent, 0.001f );
+	const float combinedScale = Max( footprintScale, depthScale );
+	return idMath::ClampFloat( 0.35f, 3.0f, combinedScale );
+}
+
+// The last cascade of a cascaded light holds the light's whole map: the base
+// projection, at the cascade tile size. The view-fitted cascades end at the
+// cascade distance, and receivers past it used to sample outside every crop
+// and come out unshadowed. The whole-light map is the same contract the
+// light has with cascades off (single-map bias, texel and depth range).
+// Receivers past the reach keep the last fitted cascade wherever its crop
+// still holds them (the receiver shaders test the crop per pixel, see
+// CascadeHoldMargin), and only fall to the whole-light map beyond it: seen
+// from a rise, Air Defense 1's buildings stand past the reach but inside the
+// last crop, at 6.8 units a texel there against the whole map's 50.
+static void R_ShadowMapSetWholeLightCascade( shadowMapProjectedLightState_t &state, const viewLight_t *vLight, const idPlane baseClipPlanes[4], const int tileSize, const int cascadeIndex, const float sliceNear ) {
+	for ( int planeIndex = 0; planeIndex < 4; planeIndex++ ) {
+		state.clipPlanes[cascadeIndex][planeIndex] = baseClipPlanes[planeIndex];
+	}
+	const float depthRange = R_ShadowMapFalloffDepthExtent( baseClipPlanes );
+	state.wholeLightCascade = cascadeIndex;
+	state.biasScale[cascadeIndex] = 1.0f;
+	state.clipZExtent[cascadeIndex] = 1.0f;
+	state.worldTexelSize[cascadeIndex] = R_ShadowMapLightWorldTexelSize( vLight, tileSize );
+	state.sliceNear[cascadeIndex] = sliceNear;
+	state.sliceFar[cascadeIndex] = Max( sliceNear + 1.0f, depthRange );
+	state.depthRange[cascadeIndex] = depthRange;
+	state.texelDepthBias[cascadeIndex] = R_ShadowMapTexelDepthBias( state.worldTexelSize[cascadeIndex], depthRange );
+	state.splitDepths[cascadeIndex] = 1.0e30f;
+}
+
+bool R_ShadowMapCascadeUsesWholeLightMap( const int cascadeCount ) {
+	return cascadeCount > 1 && r_shadowMapCascadeFarMap.GetBool();
+}
+
+static void R_ShadowMapCollapseProjectedStateToSingleCascade( shadowMapProjectedLightState_t &state, const viewLight_t *vLight, const idPlane baseClipPlanes[4], const int tileSize, const float sliceNear, const float sliceFar, const int fallbackCascade, const int fallbackReason ) {
+	shadowMapProjectedCascadeFit_t fallbackFit;
+	memset( &fallbackFit, 0, sizeof( fallbackFit ) );
+	if ( fallbackCascade >= 0 && fallbackCascade < SHADOWMAP_PROJECTED_MAX_CASCADES ) {
+		fallbackFit = state.cascadeFit[fallbackCascade];
+	}
+	fallbackFit.fallbackReason = fallbackReason;
+	const int requestedCascadeCount = state.requestedCascadeCount;
+	R_ShadowMapResetProjectedLightState( state );
+	state.requestedCascadeCount = requestedCascadeCount;
+	state.cascadeFallback = true;
+	state.fallbackCascade = fallbackCascade;
+	state.fallbackReason = fallbackReason;
+	if ( fallbackCascade >= 0 && fallbackCascade < SHADOWMAP_PROJECTED_MAX_CASCADES ) {
+		state.cascadeFit[fallbackCascade] = fallbackFit;
+	}
+	R_ShadowMapInitializeProjectedState( state, baseClipPlanes, 1, tileSize );
+	state.worldTexelSize[0] = R_ShadowMapLightWorldTexelSize( vLight, tileSize );
+	state.sliceNear[0] = sliceNear;
+	state.sliceFar[0] = sliceFar;
+	state.depthRange[0] = R_ShadowMapFalloffDepthExtent( baseClipPlanes );
+	state.clipZExtent[0] = 1.0f;
+	state.texelDepthBias[0] = R_ShadowMapTexelDepthBias( state.worldTexelSize[0], state.depthRange[0] );
+}
+
+/*
+=================
+R_ShadowMapCascadeStabilitySelfTest
+
+Pins the stabilization guarantees (invariant I5 of the shadow plan):
+- the extent ladder never under-covers the raw fit, is idempotent, and holds
+  the crop scale constant while the raw fit varies within one ladder step;
+- translating the crop center by whole cascade-texel steps moves the snapped
+  center by exactly those steps, and sub-half-texel drift leaves it unchanged.
+The pre-rework code snapped to the base projection's texel grid, which this
+test rejects: it moves the cascade grid fractionally and still shimmers.
+=================
+*/
+bool R_ShadowMapCascadeStabilitySelfTest( void ) {
+	const int tileSize = 1024;
+	const float minExtent = 2.0f / tileSize;
+
+	for ( float raw = minExtent * 0.5f; raw < 1.2f; raw *= 1.07f ) {
+		const float quantized = R_ShadowMapQuantizeCascadeExtent( raw, tileSize );
+		if ( quantized + 1.0e-6f < Min( raw, 1.0f ) || quantized < minExtent || quantized > 1.0f ) {
+			common->Printf( "ShadowMap cascade stability self-test failed: ladder(%f) = %f under-covers\n", raw, quantized );
+			return false;
+		}
+		const float requantized = R_ShadowMapQuantizeCascadeExtent( quantized, tileSize );
+		if ( idMath::Fabs( requantized - quantized ) > quantized * 1.0e-4f ) {
+			common->Printf( "ShadowMap cascade stability self-test failed: ladder not idempotent (%f -> %f -> %f)\n", raw, quantized, requantized );
+			return false;
+		}
+	}
+
+	const float extent = R_ShadowMapQuantizeCascadeExtent( 0.37f, tileSize );
+	const float snapStep = 2.0f * extent / tileSize;
+	const float baseCenter = 0.123f * snapStep;
+	const float snappedBase = R_ShadowMapSnapCascadeCenter( baseCenter, extent, tileSize );
+	for ( int texels = 1; texels <= 64; texels++ ) {
+		const float snapped = R_ShadowMapSnapCascadeCenter( baseCenter + texels * snapStep, extent, tileSize );
+		if ( idMath::Fabs( ( snapped - snappedBase ) - texels * snapStep ) > snapStep * 1.0e-3f ) {
+			common->Printf( "ShadowMap cascade stability self-test failed: translation by %d texels moved the snapped center by %f texels\n",
+				texels, ( snapped - snappedBase ) / snapStep );
+			return false;
+		}
+	}
+	const float subTexel = R_ShadowMapSnapCascadeCenter( baseCenter + 0.3f * snapStep, extent, tileSize );
+	if ( idMath::Fabs( subTexel - snappedBase ) > snapStep * 1.0e-3f ) {
+		common->Printf( "ShadowMap cascade stability self-test failed: sub-texel drift moved the snapped center\n" );
+		return false;
+	}
+
+	// Exercise complete fits, including both projection boundaries. Testing
+	// the snap helper alone missed the subsequent clipping that changed scale.
+	const int sizes[] = { 128, 512, 1024, 4096 };
+	for ( int sizeIndex = 0; sizeIndex < 4; ++sizeIndex ) {
+		const int size = sizes[sizeIndex];
+		const float guard = 3.0f / size;
+		for ( int position = -120; position <= 100; ++position ) {
+			const float rawMin = position * 0.01f;
+			const float rawMax = rawMin + 0.371f;
+			const float clippedMin = idMath::ClampFloat( -1.0f, 1.0f, rawMin );
+			const float clippedMax = idMath::ClampFloat( -1.0f, 1.0f, rawMax );
+			float minimum = rawMin, maximum = rawMax;
+			R_ShadowMapFitCascadeAxis( minimum, maximum, guard, size, true );
+			const float expectedExtent = R_ShadowMapQuantizeCascadeExtent(
+				Max( ( clippedMax - clippedMin ) * 0.5f + guard, 2.0f / size )
+					/ ( 1.0f - 1.0f / size ), size );
+			if ( minimum > clippedMin + 1.0e-6f || maximum < clippedMax - 1.0e-6f
+					|| minimum < -1.000001f || maximum > 1.000001f
+					|| idMath::Fabs( maximum - minimum - 2.0f * expectedExtent ) > 1.0e-6f ) {
+				common->Printf( "ShadowMap cascade stability self-test failed: boundary fit %d/%d\n", size, position );
+				return false;
+			}
+		}
+	}
+
+	const int seed = static_cast<int>( 2166136261u );
+	if ( R_ShadowMapHashFloat( seed, 0.0001f ) == R_ShadowMapHashFloat( seed, 0.0002f )
+			|| R_ShadowMapHashFloat( seed, 1.0e30f ) == R_ShadowMapHashFloat( seed, 2.0e30f )
+			|| R_ShadowMapHashFloat( seed, 0.0f ) != R_ShadowMapHashFloat( seed, -0.0f ) ) {
+		common->Printf( "ShadowMap cache self-test failed: float identity\n" );
+		return false;
+	}
+	shadowMapProjectedLightState_t original;
+	R_ShadowMapResetProjectedLightState( original );
+	original.valid = true;
+	original.tileSize = 1024;
+	original.clipPlanes[0][0][0] = 0.0001f;
+	const int originalHash = R_ShadowMapProjectedStateHash( seed, original );
+	shadowMapProjectedLightState_t changed = original;
+	changed.clipPlanes[0][0][0] = 0.0002f;
+	if ( R_ShadowMapProjectedStateHash( seed, changed ) == originalHash ) {
+		common->Printf( "ShadowMap cache self-test failed: fitted projection identity\n" );
+		return false;
+	}
+	changed = original;
+	changed.cascadeFit[0].validPoints++;
+	if ( R_ShadowMapProjectedStateHash( seed, changed ) != originalHash ) {
+		common->Printf( "ShadowMap cache self-test failed: diagnostics invalidated unchanged depth\n" );
+		return false;
+	}
+
+	common->Printf( "ShadowMap cascade stability self-test passed\n" );
+	return true;
+}
+
+// The whole-light cascade (r_shadowMapCascadeFarMap), on stock Air Defense 1's
+// outdoor light: light_146, a point light whose light_center puts its source
+// ~19,000 units from the volume it lights, seen from the opening camera.
+// Pins that the fitted cascades still cover their slices once the reach is
+// split one way fewer, that the last cascade is the light's base projection
+// (so receivers past the reach sample the whole map instead of falling
+// outside every crop), and that the old fitted-only layout is unchanged.
+static bool R_ShadowMapCascadeWholeLightCase( const bool wholeLight, const int cascades, int &hash ) {
+	struct cvarRestore_t {
+		idCVar &cvar;
+		idStr value;
+		cvarRestore_t( idCVar &c ) : cvar( c ), value( c.GetString() ) {}
+		~cvarRestore_t() { cvar.SetString( value.c_str() ); }
+	};
+	cvarRestore_t restoreCSM( r_shadowMapCSM ), restoreCount( r_shadowMapCascadeCount ),
+		restoreFar( r_shadowMapCascadeFarMap ), restoreDistance( r_shadowMapCascadeDistance ),
+		restoreLambda( r_shadowMapCascadeLambda ), restoreBlend( r_shadowMapCascadeBlend ),
+		restoreStabilize( r_shadowMapCascadeStabilize ), restorePoint( r_shadowMapPointLights ),
+		restoreZNear( r_znear ), restorePad( r_shadowMapProjectionPad );
+	r_shadowMapCSM.SetBool( true );
+	r_shadowMapCascadeCount.SetInteger( cascades );
+	r_shadowMapCascadeFarMap.SetBool( wholeLight );
+	r_shadowMapCascadeDistance.SetFloat( 1536.0f );
+	r_shadowMapCascadeLambda.SetFloat( 0.75f );
+	r_shadowMapCascadeBlend.SetFloat( 0.15f );
+	r_shadowMapCascadeStabilize.SetBool( true );
+	r_shadowMapPointLights.SetBool( true );
+	r_znear.SetFloat( 3.0f );
+	r_shadowMapProjectionPad.SetFloat( 0.15f );
+
+	idRenderLightLocal lightDef;
+	memset( &lightDef.parms, 0, sizeof( lightDef.parms ) );
+	renderLight_t &parms = lightDef.parms;
+	parms.pointLight = true;
+	parms.origin.Set( 9424.0f, -12256.0f, 1352.0f );
+	parms.lightRadius.Set( 7392.0f, 6944.0f, 3184.0f );
+	parms.lightCenter.Set( -8096.0f, -9096.0f, 7384.0f );
+	parms.axis.Identity();
+	viewLight_t light;
+	memset( &light, 0, sizeof( light ) );
+	light.lightDef = &lightDef;
+	light.pointLight = true;
+	light.lightRadius = parms.lightRadius;
+	light.globalLightOrigin = parms.origin + parms.lightCenter * parms.axis;
+
+	viewDef_t view;
+	memset( &view, 0, sizeof( view ) );
+	view.renderView.vieworg.Set( 10200.0f, -6800.0f, 40.0f );
+	view.renderView.viewaxis = idAngles( 10.0f, 262.0f, 0.0f ).ToMat3();
+	view.renderView.fov_x = 90.0f;
+	view.renderView.fov_y = 59.0f;
+
+	shadowMapProjectedLightState_t state;
+	R_BuildShadowMapProjectedLightState( &light, &view, 1024, state );
+	const int expectedWhole = wholeLight ? cascades - 1 : -1;
+	const int fitted = wholeLight ? cascades - 1 : cascades;
+	if ( !state.valid || state.cascadeFallback || state.cascadeCount != cascades
+			|| state.atlasDiv != 2 || state.wholeLightCascade != expectedWhole ) {
+		common->Printf( "ShadowMap whole-light cascade self-test failed: layout valid=%d fallback=%d count=%d/%d whole=%d/%d\n",
+			state.valid ? 1 : 0, state.cascadeFallback ? 1 : 0, state.cascadeCount, cascades,
+			state.wholeLightCascade, expectedWhole );
+		return false;
+	}
+	for ( int cascade = 0; cascade < cascades; ++cascade ) {
+		const bool whole = cascade == expectedWhole;
+		if ( state.cascadeFit[cascade].attempted == whole || ( !whole && !state.cascadeFit[cascade].valid ) ) {
+			common->Printf( "ShadowMap whole-light cascade self-test failed: cascade %d fit attempted=%d valid=%d\n",
+				cascade, state.cascadeFit[cascade].attempted ? 1 : 0, state.cascadeFit[cascade].valid ? 1 : 0 );
+			return false;
+		}
+		if ( cascade + 1 < cascades && !( state.splitDepths[cascade] > ( cascade > 0 ? state.splitDepths[cascade - 1] : 3.0f ) ) ) {
+			common->Printf( "ShadowMap whole-light cascade self-test failed: split %d not increasing\n", cascade );
+			return false;
+		}
+	}
+	if ( wholeLight ) {
+		for ( int plane = 0; plane < 4; ++plane ) {
+			if ( state.clipPlanes[expectedWhole][plane] != state.baseClipPlanes[plane] ) {
+				common->Printf( "ShadowMap whole-light cascade self-test failed: last cascade is not the base projection\n" );
+				return false;
+			}
+		}
+		if ( state.splitDepths[fitted - 1] != 1536.0f || state.biasScale[expectedWhole] != state.receiverBiasScale
+				|| !( state.worldTexelSize[expectedWhole] > state.worldTexelSize[fitted - 1] ) ) {
+			common->Printf( "ShadowMap whole-light cascade self-test failed: reach split %.2f bias %.3f texel %.3f/%.3f\n",
+				state.splitDepths[fitted - 1], state.biasScale[expectedWhole],
+				state.worldTexelSize[expectedWhole], state.worldTexelSize[fitted - 1] );
+			return false;
+		}
+	}
+
+	// Receivers on the view axis, sampled with the shaders' selection rule
+	// (the first split deeper than the receiver). Every receiver inside the
+	// light must land inside its cascade's crop when the whole-light map is
+	// on; with it off some receivers past the reach fall outside the last
+	// crop, which is the gap the whole-light map closes.
+	const float depths[] = { 40.0f, 180.0f, 700.0f, 1400.0f, 2500.0f, 4000.0f, 5500.0f };
+	int beyondInside = 0;
+	int beyondTotal = 0;
+	for ( int i = 0; i < 7; ++i ) {
+		const idVec3 receiver = view.renderView.vieworg + view.renderView.viewaxis[0] * depths[i];
+		idVec4 base;
+		R_ShadowMapTransformPointToClip( receiver, state.baseClipPlanes, base );
+		const bool inLight = base.w > 0.0f && idMath::Fabs( base.x / base.w ) < 1.0f
+			&& idMath::Fabs( base.y / base.w ) < 1.0f && base.z > 0.0f && base.z < 1.0f;
+		if ( !inLight ) {
+			continue;
+		}
+		int cascade = 0;
+		while ( cascade < cascades - 1 && depths[i] >= state.splitDepths[cascade] ) {
+			++cascade;
+		}
+		idVec4 clip;
+		R_ShadowMapTransformPointToClip( receiver, state.clipPlanes[cascade], clip );
+		const bool inside = clip.w > 0.0f && idMath::Fabs( clip.x / clip.w ) <= 1.0f
+			&& idMath::Fabs( clip.y / clip.w ) <= 1.0f && clip.z >= 0.0f && clip.z <= 1.0f;
+		const bool beyond = depths[i] > 1536.0f;
+		beyondInside += ( beyond && inside ) ? 1 : 0;
+		beyondTotal += beyond ? 1 : 0;
+		if ( !beyond && !inside ) {
+			common->Printf( "ShadowMap whole-light cascade self-test failed: receiver at %.0f outside cascade %d (whole=%d)\n",
+				depths[i], cascade, wholeLight ? 1 : 0 );
+			return false;
+		}
+		if ( beyond && wholeLight && !inside ) {
+			common->Printf( "ShadowMap whole-light cascade self-test failed: receiver at %.0f past the reach is outside the whole-light map\n", depths[i] );
+			return false;
+		}
+	}
+	if ( beyondTotal < 2 || ( wholeLight ? beyondInside != beyondTotal : beyondInside == beyondTotal ) ) {
+		common->Printf( "ShadowMap whole-light cascade self-test failed: %d of %d receivers past the reach sampled a map (whole=%d)\n",
+			beyondInside, beyondTotal, wholeLight ? 1 : 0 );
+		return false;
+	}
+	hash = R_ShadowMapProjectedStateHash( static_cast<int>( 2166136261u ), state );
+	return true;
+}
+
+bool R_ShadowMapCascadeWholeLightSelfTest( void ) {
+	int fittedHash = 0, wholeHash = 0, twoHash = 0;
+	if ( !R_ShadowMapCascadeWholeLightCase( false, 4, fittedHash )
+			|| !R_ShadowMapCascadeWholeLightCase( true, 4, wholeHash )
+			|| !R_ShadowMapCascadeWholeLightCase( true, 2, twoHash ) ) {
+		return false;
+	}
+	if ( fittedHash == wholeHash ) {
+		common->Printf( "ShadowMap whole-light cascade self-test failed: cache identity ignores the whole-light map\n" );
+		return false;
+	}
+	common->Printf( "ShadowMap whole-light cascade self-test passed: 3 layouts, receivers past the reach covered\n" );
+	return true;
+}
+
+bool R_ShadowMapDistantPointProjectionSelfTest( void ) {
+	idRenderLightLocal lightDef;
+	memset( &lightDef.parms, 0, sizeof( lightDef.parms ) );
+	renderLight_t &parms = lightDef.parms;
+	parms.pointLight = true;
+	parms.lightRadius.Set( 512.0f, 320.0f, 192.0f );
+	parms.axis.Identity();
+	if ( R_ShadowMapUsesDistantPointProjection( parms ) ) {
+		return false; // ordinary, enclosing point lights must keep their cube
+	}
+	parms.lightCenter.Set( 520.0f, 300.0f, 180.0f );
+	if ( R_ShadowMapUsesDistantPointProjection( parms ) ) {
+		return false; // outside one box face, but still crosses the source plane
+	}
+	viewLight_t light;
+	memset( &light, 0, sizeof( light ) );
+	light.lightDef = &lightDef;
+	light.pointLight = true;
+	for ( int transform = 0; transform < 4; ++transform ) {
+		parms.origin.Set( 10000.0f * transform, -7000.0f * transform, 128.0f );
+		parms.axis = idAngles( 13.0f * transform, 37.0f * transform, 7.0f ).ToMat3();
+		parms.lightCenter.Set( 2000.0f, -1200.0f, 1800.0f );
+		light.globalLightOrigin = parms.origin + parms.lightCenter * parms.axis;
+		idPlane planes[4];
+		float farWidth = 0.0f;
+		if ( !R_ShadowMapUsesDistantPointProjection( parms )
+			|| !R_ShadowMapBuildDistantPointClipPlanes( &light, planes, &farWidth ) || farWidth <= 0.0f ) {
+			return false;
+		}
+		for ( int corner = 0; corner < 8; ++corner ) {
+			const idVec3 local( ( corner & 1 ) ? 512.0f : -512.0f,
+				( corner & 2 ) ? 320.0f : -320.0f, ( corner & 4 ) ? 192.0f : -192.0f );
+			const idVec3 receiver = parms.origin + local * parms.axis;
+			const idVec3 blocker = light.globalLightOrigin + ( receiver - light.globalLightOrigin ) * 0.5f;
+			idVec4 r, b;
+			R_ShadowMapTransformPointToClip( receiver, planes, r );
+			R_ShadowMapTransformPointToClip( blocker, planes, b );
+			if ( r.w <= 0.0f || b.w <= 0.0f || r.z <= 0.0f || r.z > 1.00001f
+				|| idMath::Fabs( r.x / r.w ) > 1.00001f || idMath::Fabs( r.y / r.w ) > 1.00001f
+				|| b.z <= 0.0f || b.z >= r.z
+				|| idMath::Fabs( r.x / r.w - b.x / b.w ) > 0.0001f
+				|| idMath::Fabs( r.y / r.w - b.y / b.w ) > 0.0001f ) {
+				return false;
+			}
+		}
+	}
+	parms.parallel = true;
+	if ( R_ShadowMapUsesDistantPointProjection( parms ) ) {
+		return false;
+	}
+
+	// A wide source: mcc_landing's outdoor_Main, 280 units above the top of
+	// its box and aimed at the centre a fan that crosses the source plane.
+	// It looks down its z axis, and only while sunlight is cascaded.
+	parms.parallel = false;
+	parms.axis.Identity();
+	parms.origin.Set( 6464.0f, 2816.0f, 896.0f );
+	parms.lightRadius.Set( 2176.0f, 3128.0f, 1024.0f );
+	parms.lightCenter.Set( -64.0f, 1160.0f, 1304.0f );
+	float wideSign = 0.0f;
+	if ( R_ShadowMapWideSourceAxisFor( parms, true, &wideSign ) != 2 || wideSign != -1.0f
+			|| R_ShadowMapWideSourceAxisFor( parms, false, NULL ) >= 0 ) {
+		return false;
+	}
+	// a small off-centre lamp keeps its cube (mcc_landing's light_9081)
+	renderLight_t lamp = parms;
+	lamp.lightRadius.Set( 184.0f, 160.0f, 176.0f );
+	lamp.lightCenter.Set( -40.0f, 0.0f, 184.0f );
+	// and so does a source only grazing its face: the fan would be near 180 degrees
+	renderLight_t grazing = parms;
+	grazing.lightCenter.Set( -64.0f, 1160.0f, 1040.0f );
+	if ( R_ShadowMapWideSourceAxisFor( lamp, true, NULL ) >= 0
+			|| R_ShadowMapWideSourceAxisFor( grazing, true, NULL ) >= 0 ) {
+		return false;
+	}
+	int wideRays = 0;
+	if ( R_ShadowMapWideSourceAxis( parms, NULL ) >= 0 ) {
+		// the running settings cascade: every corner of the box in the map,
+		// in front of the source, with a blocker halfway along each ray
+		// nearer and on the same texel
+		light.parallel = false;
+		light.globalLightOrigin = parms.origin + parms.lightCenter * parms.axis;
+		idPlane planes[4];
+		float farWidth = 0.0f;
+		if ( !R_ShadowMapUsesDistantPointProjection( parms )
+			|| !R_ShadowMapBuildDistantPointClipPlanes( &light, planes, &farWidth ) || farWidth <= 0.0f ) {
+			return false;
+		}
+		for ( int corner = 0; corner < 8; ++corner ) {
+			const idVec3 local( ( corner & 1 ) ? 2176.0f : -2176.0f,
+				( corner & 2 ) ? 3128.0f : -3128.0f, ( corner & 4 ) ? 1024.0f : -1024.0f );
+			const idVec3 receiver = parms.origin + local * parms.axis;
+			const idVec3 blocker = light.globalLightOrigin + ( receiver - light.globalLightOrigin ) * 0.5f;
+			idVec4 r, b;
+			R_ShadowMapTransformPointToClip( receiver, planes, r );
+			R_ShadowMapTransformPointToClip( blocker, planes, b );
+			if ( r.w <= 0.0f || b.w <= 0.0f || r.z <= 0.0f || r.z > 1.00001f
+				|| idMath::Fabs( r.x / r.w ) > 1.00001f || idMath::Fabs( r.y / r.w ) > 1.00001f
+				|| b.z <= 0.0f || b.z >= r.z
+				|| idMath::Fabs( r.x / r.w - b.x / b.w ) > 0.0001f
+				|| idMath::Fabs( r.y / r.w - b.y / b.w ) > 0.0001f ) {
+				return false;
+			}
+			wideRays++;
+		}
+		// the same handedness as every other distant source
+		if ( !R_ShadowMapClipPlanesMirrorWinding( planes ) ) {
+			return false;
+		}
+	}
+	common->Printf( "Distant point projection self-test passed: 32 receiver/blocker rays, rotation and translation; wide source down its axis (%d rays)\n", wideRays );
+	return true;
+}
+
+// The world size of one texel at a point, measured through the planes: how
+// far S and T move for two steps across the depth row, which leave w alone.
+static float R_ShadowMapMeasuredTexelAtPoint( const idPlane clipPlanes[4], const int tileSize, const idVec3 &point ) {
+	idVec3 depthAxis = clipPlanes[3].Normal();
+	if ( tileSize <= 0 || depthAxis.Normalize() <= idMath::FLOAT_EPSILON ) {
+		return 0.0f;
+	}
+	idVec3 across[2];
+	depthAxis.NormalVectors( across[0], across[1] );
+	idVec4 origin;
+	R_ShadowMapTransformPointToClip( point, clipPlanes, origin );
+	if ( origin.w <= 0.0f ) {
+		return 0.0f;
+	}
+	const float step = 64.0f;
+	float sRate = 0.0f;
+	float tRate = 0.0f;
+	for ( int axis = 0; axis < 2; ++axis ) {
+		idVec4 moved;
+		R_ShadowMapTransformPointToClip( point + across[axis] * step, clipPlanes, moved );
+		const float s = ( moved.x / moved.w - origin.x / origin.w ) / step;
+		const float t = ( moved.y / moved.w - origin.y / origin.w ) / step;
+		sRate += s * s;
+		tRate += t * t;
+	}
+	const float rate = idMath::Sqrt( Min( sRate, tRate ) );
+	return rate > 0.0f ? 2.0f / ( static_cast<float>( tileSize ) * rate ) : 0.0f;
+}
+
+/*
+=================
+R_ShadowMapDistantNormalOffsetSelfTest
+
+Air Defense 1's sun (light_146): its receivers' normal offset follows the
+texel at their own depth, measured through the map's planes, for the single
+map, every fitted cascade and the whole-light cascade; it never exceeds the
+far-plane size the offset had before; switched off it keeps that size; and a
+parallel light, whose texel does not grow, keeps one offset.
+=================
+*/
+bool R_ShadowMapDistantNormalOffsetSelfTest( void ) {
+	struct cvarRestore_t {
+		idCVar &cvar;
+		idStr value;
+		cvarRestore_t( idCVar &c ) : cvar( c ), value( c.GetString() ) {}
+		~cvarRestore_t() { cvar.SetString( value.c_str() ); }
+	};
+	cvarRestore_t restoreCSM( r_shadowMapCSM ), restoreCount( r_shadowMapCascadeCount ),
+		restoreFar( r_shadowMapCascadeFarMap ), restoreDistance( r_shadowMapCascadeDistance ),
+		restoreLambda( r_shadowMapCascadeLambda ), restoreBlend( r_shadowMapCascadeBlend ),
+		restoreStabilize( r_shadowMapCascadeStabilize ), restorePoint( r_shadowMapPointLights ),
+		restoreZNear( r_znear ), restorePad( r_shadowMapProjectionPad );
+	r_shadowMapCascadeCount.SetInteger( 4 );
+	r_shadowMapCascadeFarMap.SetBool( true );
+	r_shadowMapCascadeDistance.SetFloat( 1536.0f );
+	r_shadowMapCascadeLambda.SetFloat( 0.75f );
+	r_shadowMapCascadeBlend.SetFloat( 0.15f );
+	r_shadowMapCascadeStabilize.SetBool( true );
+	r_shadowMapPointLights.SetBool( true );
+	r_znear.SetFloat( 3.0f );
+	r_shadowMapProjectionPad.SetFloat( 0.15f );
+
+	idRenderLightLocal lightDef;
+	memset( &lightDef.parms, 0, sizeof( lightDef.parms ) );
+	renderLight_t &parms = lightDef.parms;
+	parms.pointLight = true;
+	parms.origin.Set( 9424.0f, -12256.0f, 1352.0f );
+	parms.lightRadius.Set( 7392.0f, 6944.0f, 3184.0f );
+	parms.lightCenter.Set( -8096.0f, -9096.0f, 7384.0f );
+	parms.axis.Identity();
+	viewLight_t light;
+	memset( &light, 0, sizeof( light ) );
+	light.lightDef = &lightDef;
+	light.pointLight = true;
+	light.lightRadius = parms.lightRadius;
+	light.globalLightOrigin = parms.origin + parms.lightCenter * parms.axis;
+
+	viewDef_t view;
+	memset( &view, 0, sizeof( view ) );
+	view.renderView.vieworg.Set( 10200.0f, -6800.0f, 40.0f );
+	view.renderView.viewaxis = idAngles( 10.0f, 262.0f, 0.0f ).ToMat3();
+	view.renderView.fov_x = 90.0f;
+	view.renderView.fov_y = 59.0f;
+
+	// the volume's corners and centre, the player start and the wreckage
+	idVec3 receivers[11];
+	for ( int corner = 0; corner < 8; ++corner ) {
+		receivers[corner] = parms.origin + idVec3(
+			( corner & 1 ) ? parms.lightRadius.x : -parms.lightRadius.x,
+			( corner & 2 ) ? parms.lightRadius.y : -parms.lightRadius.y,
+			( corner & 4 ) ? parms.lightRadius.z : -parms.lightRadius.z );
+	}
+	receivers[8] = parms.origin;
+	receivers[9].Set( 10324.0f, -6964.0f, -36.0f );
+	receivers[10].Set( 9800.0f, -7200.0f, 80.0f );
+
+	float singleFar = 0.0f;
+	float singlePlayer = 0.0f;
+	float singleWorld = 0.0f;
+	int checked = 0;
+	for ( int layout = 0; layout < 2; ++layout ) {
+		const bool cascaded = layout == 1;
+		r_shadowMapCSM.SetBool( cascaded );
+		shadowMapProjectedLightState_t state;
+		R_BuildShadowMapProjectedLightState( &light, cascaded ? &view : NULL, cascaded ? 1024 : 2048, state );
+		// the offset itself; a far-shell light keeps a share of it
+		state.receiverBiasScale = 1.0f;
+		if ( !state.valid || state.cascadeCount != ( cascaded ? 4 : 1 ) || state.cascadeFallback ) {
+			common->Printf( "ShadowMap distant normal offset self-test failed: layout %d valid=%d cascades=%d fallback=%d\n",
+				layout, state.valid ? 1 : 0, state.cascadeCount, state.cascadeFallback ? 1 : 0 );
+			return false;
+		}
+		for ( int cascade = 0; cascade < state.cascadeCount; ++cascade ) {
+			const float perDepth = state.texelPerDepth[cascade];
+			if ( !( perDepth > 0.0f ) ) {
+				common->Printf( "ShadowMap distant normal offset self-test failed: layout %d cascade %d has no texel growth\n", layout, cascade );
+				return false;
+			}
+			for ( int i = 0; i < 11; ++i ) {
+				idVec4 clip;
+				R_ShadowMapTransformPointToClip( receivers[i], state.clipPlanes[cascade], clip );
+				const float measured = R_ShadowMapMeasuredTexelAtPoint( state.clipPlanes[cascade], state.tileSize, receivers[i] );
+				const float predicted = perDepth * clip.w;
+				if ( !( measured > 0.0f ) || idMath::Fabs( predicted - measured ) > measured * 0.005f ) {
+					common->Printf( "ShadowMap distant normal offset self-test failed: layout %d cascade %d receiver %d texel %.4f measured %.4f\n",
+						layout, cascade, i, predicted, measured );
+					return false;
+				}
+				if ( !cascaded ) {
+					if ( i < 8 ) {
+						singleFar = Max( singleFar, predicted );
+					} else if ( i == 9 ) {
+						singlePlayer = predicted;
+					}
+				}
+				++checked;
+			}
+			const float depthScaled = R_ShadowMapProjectedNormalOffsetWorld( state, cascade, 0.5f, true );
+			const float farSized = R_ShadowMapProjectedNormalOffsetWorld( state, cascade, 0.5f, false );
+			if ( depthScaled != -0.5f * perDepth || farSized != 0.5f * state.worldTexelSize[cascade] ) {
+				common->Printf( "ShadowMap distant normal offset self-test failed: layout %d cascade %d offsets %.6f/%.4f\n",
+					layout, cascade, depthScaled, farSized );
+				return false;
+			}
+		}
+		if ( !cascaded ) {
+			singleWorld = state.worldTexelSize[0];
+		}
+	}
+	// the offset never grows: at the volume's far corner it is the far-plane
+	// size the light had, and nearer the source it shrinks
+	if ( !( singleFar <= singleWorld * 1.0001f ) || !( singlePlayer < singleWorld * 0.85f ) ) {
+		common->Printf( "ShadowMap distant normal offset self-test failed: single map texel far %.2f player %.2f against %.2f\n",
+			singleFar, singlePlayer, singleWorld );
+		return false;
+	}
+
+	parms.parallel = true;
+	light.parallel = true;
+	r_shadowMapCSM.SetBool( false );
+	shadowMapProjectedLightState_t parallelState;
+	R_BuildShadowMapProjectedLightState( &light, NULL, 2048, parallelState );
+	parallelState.receiverBiasScale = 1.0f;
+	if ( !parallelState.valid || parallelState.texelPerDepth[0] != 0.0f
+			|| R_ShadowMapProjectedNormalOffsetWorld( parallelState, 0, 1.0f, true ) != parallelState.worldTexelSize[0] ) {
+		common->Printf( "ShadowMap distant normal offset self-test failed: a parallel light's offset follows depth\n" );
+		return false;
+	}
+	common->Printf( "ShadowMap distant normal offset self-test passed: %d receiver texels, single map %.1f at the player against %.1f\n",
+		checked, singlePlayer, singleWorld );
+	return true;
+}
+
+// Which triangles a caster keeps, and the handedness test that picks the
+// face to discard. The projector is storage2's alarm light, the one the rule
+// was measured on: discarding the rasterizer's back face keeps the triangles
+// that face away from it.
+bool R_ShadowMapCasterFacesSelfTest( void ) {
+	// lightProject as R_SetLightProject leaves it for light_right (-184 0 0),
+	// light_up (0 -144 -120), light_target (0 272 -312)
+	idPlane lightProject[4];
+	lightProject[0].SetNormal( idVec3( -1.1245f, 0.0f, 0.0f ) );
+	lightProject[1].SetNormal( idVec3( 0.0f, 0.8479f, 0.7066f ) );
+	lightProject[2].SetNormal( idVec3( 0.0f, 0.6402f, -0.7682f ) );
+	lightProject[3].SetNormal( idVec3( 0.0f, 0.00159f, -0.00182f ) );
+	for ( int plane = 0; plane < 4; ++plane ) {
+		lightProject[plane][3] = 0.0f;
+	}
+	idPlane clipPlanes[4];
+	R_ShadowMapBuildClipPlanes( lightProject, clipPlanes );
+	if ( R_ShadowMapClipPlanesMirrorWinding( clipPlanes ) ) {
+		return false;	// the reference projector
+	}
+	// the same projector authored with its right vector the other way round
+	lightProject[0].SetNormal( idVec3( 1.1245f, 0.0f, 0.0f ) );
+	R_ShadowMapBuildClipPlanes( lightProject, clipPlanes );
+	if ( !R_ShadowMapClipPlanesMirrorWinding( clipPlanes ) ) {
+		return false;
+	}
+
+	// distant point and parallel lights take their axes from NormalVectors,
+	// which hands back a left-handed pair
+	idRenderLightLocal lightDef;
+	memset( &lightDef.parms, 0, sizeof( lightDef.parms ) );
+	renderLight_t &parms = lightDef.parms;
+	parms.pointLight = true;
+	parms.lightRadius.Set( 512.0f, 320.0f, 192.0f );
+	viewLight_t light;
+	memset( &light, 0, sizeof( light ) );
+	light.lightDef = &lightDef;
+	light.pointLight = true;
+	int projections = 2;
+	for ( int transform = 0; transform < 4; ++transform ) {
+		parms.origin.Set( 3000.0f * transform, -1700.0f * transform, 64.0f );
+		parms.axis = idAngles( 11.0f * transform, 41.0f * transform, 5.0f ).ToMat3();
+		parms.parallel = false;
+		parms.lightCenter.Set( 2000.0f, -1200.0f, 1800.0f );
+		light.parallel = false;
+		light.globalLightOrigin = parms.origin + parms.lightCenter * parms.axis;
+		if ( !R_ShadowMapBuildDistantPointClipPlanes( &light, clipPlanes, NULL )
+				|| !R_ShadowMapClipPlanesMirrorWinding( clipPlanes ) ) {
+			return false;
+		}
+		parms.parallel = true;
+		light.parallel = true;
+		if ( !R_ShadowMapBuildParallelClipPlanes( &light, clipPlanes )
+				|| !R_ShadowMapClipPlanesMirrorWinding( clipPlanes ) ) {
+			return false;
+		}
+		projections += 2;
+	}
+
+	// the face table, for a light well outside the caster, whose source lies
+	// at its centre (a light with a distant source stores the far shell)
+	parms.parallel = false;
+	light.parallel = false;
+	parms.lightCenter.Zero();
+	light.globalLightOrigin.Set( 0.0f, 0.0f, 4096.0f );
+	float identity[16];
+	memset( identity, 0, sizeof( identity ) );
+	identity[0] = identity[5] = identity[10] = identity[15] = 1.0f;
+	float mirror[16];
+	memcpy( mirror, identity, sizeof( mirror ) );
+	mirror[0] = -1.0f;
+	float collapsed[16];
+	memcpy( collapsed, identity, sizeof( collapsed ) );
+	collapsed[10] = 0.0f;
+	const float mins[3] = { -16.0f, -16.0f, -16.0f };
+	const float maxs[3] = { 16.0f, 16.0f, 16.0f };
+	const float around[3] = { -8192.0f, -8192.0f, -8192.0f };
+	const float aroundMax[3] = { 8192.0f, 8192.0f, 8192.0f };
+	struct faceCase_t {
+		int mode; bool mirrored; bool sealed; const float *matrix; bool enclosing; int cull;
+		shadowMapCasterFaces_t expected;
+	};
+	const faceCase_t cases[] = {
+		{ 0, false, true, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_BOTH },
+		{ 1, false, false, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_NEAR },
+		{ 1, false, false, identity, false, CT_BACK_SIDED, SHADOWMAP_CASTER_FACES_FAR },
+		{ 1, true, false, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_FAR },
+		// a sealed hull keeps its near shell, on either kind of projection
+		{ 2, false, true, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_NEAR },
+		{ 2, true, true, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_FAR },
+		{ 2, false, true, identity, true, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_BOTH },
+		{ 2, false, true, mirror, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_BOTH },
+		{ 2, false, true, identity, false, CT_TWO_SIDED, SHADOWMAP_CASTER_FACES_BOTH },
+		// open geometry: the stencil rule, whatever the material shows
+		{ 2, false, false, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_FAR },
+		{ 2, false, false, identity, false, CT_BACK_SIDED, SHADOWMAP_CASTER_FACES_FAR },
+		{ 2, false, false, identity, false, CT_TWO_SIDED, SHADOWMAP_CASTER_FACES_FAR },
+		{ 2, true, false, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_NEAR },
+		{ 2, false, false, mirror, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_NEAR },
+		{ 2, true, false, mirror, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_FAR },
+		{ 2, false, false, collapsed, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_BOTH },
+		{ 3, false, true, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_FAR },
+		{ 3, true, true, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_NEAR },
+		// the earlier automatic mode
+		{ 4, false, false, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_BOTH },
+		{ 4, false, true, identity, false, CT_FRONT_SIDED, SHADOWMAP_CASTER_FACES_NEAR },
+	};
+	const int caseCount = sizeof( cases ) / sizeof( cases[0] );
+	for ( int i = 0; i < caseCount; ++i ) {
+		const faceCase_t &c = cases[i];
+		const shadowMapCasterFaces_t faces = R_ShadowMapCasterFaces( c.mode,
+			&light, c.mirrored, true, c.sealed, c.matrix,
+			c.enclosing ? around : mins, c.enclosing ? aroundMax : maxs, c.cull );
+		if ( faces != c.expected ) {
+			common->Printf( "Caster face self-test FAILED: case %d\n", i );
+			return false;
+		}
+	}
+	// a parallel or distant point light stores sealed hulls by the stencil
+	// rule too, while r_shadowMapDistantFarShell is on
+	parms.parallel = true;
+	light.parallel = true;
+	const bool farShell = R_ShadowMapLightStoresFarShell( &light );
+	if ( R_ShadowMapCasterFaces( 2, &light, false, true, true, identity, mins, maxs, CT_FRONT_SIDED )
+			!= ( farShell ? SHADOWMAP_CASTER_FACES_FAR : SHADOWMAP_CASTER_FACES_NEAR )
+			|| R_ShadowMapCasterFaces( 2, &light, false, true, false, identity, mins, maxs, CT_FRONT_SIDED )
+			!= SHADOWMAP_CASTER_FACES_FAR ) {
+		common->Printf( "Caster face self-test FAILED: far-shell light\n" );
+		return false;
+	}
+	parms.parallel = false;
+	light.parallel = false;
+	// no geometry to judge: both sides, except under the forced near shell
+	if ( R_ShadowMapCasterFaces( 2, &light, false, false, false, NULL, NULL, NULL, CT_FRONT_SIDED )
+				!= SHADOWMAP_CASTER_FACES_BOTH
+			|| R_ShadowMapCasterTransformWinding( identity ) != 1
+			|| R_ShadowMapCasterTransformWinding( mirror ) != -1
+			|| R_ShadowMapCasterTransformWinding( collapsed ) != 0
+			|| R_ShadowMapCasterTransformWinding( NULL ) != 0 ) {
+		return false;
+	}
+	common->Printf( "Caster face self-test passed: %d projections, %d face cases\n",
+		projections, caseCount );
+	return true;
+}
+
+int R_ShadowMapProjectedStateHash( int hash, const shadowMapProjectedLightState_t &state ) {
+	// Hash the rendered/sampled contract, not camera coordinates or the fit's
+	// diagnostic samples. Stable fits may reuse depth across camera movement;
+	// changed blend bands, filter guards, and light bounds must invalidate it.
+	hash = R_ShadowMapHashFloat( hash, state.valid ? 1.0f : 0.0f );
+	hash = R_ShadowMapHashFloat( hash, static_cast<float>( state.tileSize ) );
+	hash = R_ShadowMapHashFloat( hash, static_cast<float>( state.cascadeCount ) );
+	hash = R_ShadowMapHashFloat( hash, static_cast<float>( state.atlasDiv ) );
+	hash = R_ShadowMapHashFloat( hash, static_cast<float>( state.wholeLightCascade ) );
+	for ( int plane = 0; plane < 4; ++plane ) {
+		for ( int component = 0; component < 4; ++component ) {
+			hash = R_ShadowMapHashFloat( hash, state.baseClipPlanes[plane][component] );
+		}
+	}
+	for ( int cascade = 0; cascade < state.cascadeCount; ++cascade ) {
+		for ( int plane = 0; plane < 4; ++plane ) {
+			for ( int component = 0; component < 4; ++component ) {
+				hash = R_ShadowMapHashFloat( hash, state.clipPlanes[cascade][plane][component] );
+			}
+		}
+		hash = R_ShadowMapHashFloat( hash, state.splitDepths[cascade] );
+		hash = R_ShadowMapHashFloat( hash, state.biasScale[cascade] );
+		hash = R_ShadowMapHashFloat( hash, state.texelDepthBias[cascade] );
+		hash = R_ShadowMapHashFloat( hash, state.worldTexelSize[cascade] );
+		hash = R_ShadowMapHashFloat( hash, state.sliceNear[cascade] );
+		hash = R_ShadowMapHashFloat( hash, state.sliceFar[cascade] );
+		hash = R_ShadowMapHashFloat( hash, state.depthRange[cascade] );
+		hash = R_ShadowMapHashFloat( hash, state.clipZExtent[cascade] );
+	}
+	return hash;
+}
+
+static void R_BuildShadowMapProjectedLightStateFit( const viewLight_t *vLight, const viewDef_t *viewDef, const int tileSize, shadowMapProjectedLightState_t &state );
+
+void R_BuildShadowMapProjectedLightState( const viewLight_t *vLight, const viewDef_t *viewDef, const int tileSize, shadowMapProjectedLightState_t &state ) {
+	R_BuildShadowMapProjectedLightStateFit( vLight, viewDef, tileSize, state );
+	// A map of far faces only (R_ShadowMapLightStoresFarShell) needs no bias
+	// to keep a receiver that faces the light off its own depth, and every
+	// unit of it lights a receiver that stands that close behind a caster:
+	// tens of units under a coarse distant map (shadowmapping-audit-2026-11-09.md,
+	// "A far shell leaks behind itself").
+	if ( state.valid && R_ShadowMapLightStoresFarShell( vLight ) ) {
+		const float scale = idMath::ClampFloat( 0.0f, 1.0f, r_shadowMapDistantFarShellBias.GetFloat() );
+		state.receiverBiasScale = scale;
+		for ( int cascadeIndex = 0; cascadeIndex < SHADOWMAP_PROJECTED_MAX_CASCADES; cascadeIndex++ ) {
+			state.biasScale[cascadeIndex] *= scale;
+			state.texelDepthBias[cascadeIndex] *= scale;
+		}
+	}
+	// A distant point light's map is a perspective view from a source far
+	// outside its volume, so its texel grows with distance from the source:
+	// Air Defense 1's sun spans 25 world units a texel at the far corner and
+	// 19 at the player. Record the growth so the receivers can size their
+	// normal offset at their own depth. Spotlights keep one size: their
+	// receivers have always been offset by the texel at the authored target.
+	if ( !state.valid || vLight == NULL || vLight->lightDef == NULL
+			|| !R_ShadowMapUsesDistantPointProjection( vLight->lightDef->parms ) ) {
+		return;
+	}
+	for ( int cascadeIndex = 0; cascadeIndex < state.cascadeCount; cascadeIndex++ ) {
+		state.texelPerDepth[cascadeIndex] =
+			R_ShadowMapPerspectiveTexelPerDepth( state.clipPlanes[cascadeIndex], state.tileSize );
+	}
+}
+
+static void R_BuildShadowMapProjectedLightStateFit( const viewLight_t *vLight, const viewDef_t *viewDef, const int tileSize, shadowMapProjectedLightState_t &state ) {
+	R_ShadowMapResetProjectedLightState( state );
+	if ( vLight == NULL || tileSize <= 0 ) {
+		return;
+	}
+
+	idPlane baseClipPlanes[4];
+	R_ShadowMapBuildBaseClipPlanesForLight( vLight, baseClipPlanes );
+
+	const int requestedCascadeCount = R_ClassifyShadowMapLight( vLight ).cascadeCount;
+	state.requestedCascadeCount = requestedCascadeCount;
+	R_ShadowMapInitializeProjectedState( state, baseClipPlanes, requestedCascadeCount, tileSize );
+
+	if ( requestedCascadeCount <= 1 || viewDef == NULL ) {
+		const float worldTexelSize = R_ShadowMapLightWorldTexelSize( vLight, tileSize );
+		const float depthRange = R_ShadowMapFalloffDepthExtent( baseClipPlanes );
+		state.worldTexelSize[0] = worldTexelSize;
+		state.sliceNear[0] = 0.0f;
+		state.sliceFar[0] = depthRange;
+		state.depthRange[0] = depthRange;
+		state.clipZExtent[0] = 1.0f;
+		state.texelDepthBias[0] = R_ShadowMapTexelDepthBias( worldTexelSize, depthRange );
+		return;
+	}
+
+	const float zNear = R_ShadowMapViewNear( viewDef );
+	const float maxDistance = R_ShadowMapCascadeDistanceForView( viewDef );
+	const float lambda = idMath::ClampFloat( 0.0f, 1.0f, r_shadowMapCascadeLambda.GetFloat() );
+	const float range = maxDistance - zNear;
+	const float ratio = maxDistance / zNear;
+	// With the whole-light map in the last slot, the cascades before it
+	// split the reach between them and the last split is the reach itself.
+	const bool wholeLightMap = R_ShadowMapCascadeUsesWholeLightMap( requestedCascadeCount );
+	const int fittedCascadeCount = wholeLightMap ? requestedCascadeCount - 1 : requestedCascadeCount;
+
+	for ( int splitIndex = 0; splitIndex < fittedCascadeCount - 1; splitIndex++ ) {
+		const float p = float( splitIndex + 1 ) / float( fittedCascadeCount );
+		const float uniformSplit = zNear + range * p;
+		const float logSplit = zNear * idMath::Pow( ratio, p );
+		state.splitDepths[splitIndex] = uniformSplit + ( logSplit - uniformSplit ) * lambda;
+	}
+	if ( wholeLightMap ) {
+		state.splitDepths[fittedCascadeCount - 1] = maxDistance;
+	}
+
+	float sliceNear = zNear;
+	float previousSliceNear = zNear;
+	for ( int cascadeIndex = 0; cascadeIndex < fittedCascadeCount; cascadeIndex++ ) {
+		const bool finalCascade = cascadeIndex == fittedCascadeCount - 1;
+		const float targetFar = finalCascade ? maxDistance : state.splitDepths[cascadeIndex];
+		const float sliceFar = Max( targetFar, sliceNear + 1.0f );
+		// The receiver blends cascade i toward i+1 inside the band ending at
+		// their shared split, sampling i+1 at depths in front of its slice.
+		// Fit each cascade over that band too (mirroring the shader's
+		// blendWidth = max(1, previousSpan * blend)), so blending can never
+		// sample outside the next cascade's crop and fade shadows to lit.
+		const float cascadeBlend = idMath::ClampFloat( 0.0f, 0.5f, r_shadowMapCascadeBlend.GetFloat() );
+		const float blendGrowth = ( cascadeIndex > 0 && cascadeBlend > 0.0f )
+			? Max( 1.0f, ( sliceNear - previousSliceNear ) * cascadeBlend )
+			: 0.0f;
+		const float fitSliceNear = Max( zNear, sliceNear - blendGrowth );
+		idVec3 ndcMins;
+		idVec3 ndcMaxs;
+		shadowMapProjectedCascadeFit_t &fit = state.cascadeFit[cascadeIndex];
+		fit.attempted = true;
+		fit.sliceNear = sliceNear;
+		fit.sliceFar = sliceFar;
+		fit.valid = R_ShadowMapBuildCascadeBounds( vLight, baseClipPlanes, viewDef, fitSliceNear, sliceFar, tileSize, fit, ndcMins, ndcMaxs );
+		if ( fit.valid ) {
+			if ( fit.mixedWSigns ) {
+				fit.fallbackReason = SHADOWMAP_PROJECTED_FALLBACK_MIXED_W_SIGNS;
+				R_ShadowMapCollapseProjectedStateToSingleCascade( state, vLight, baseClipPlanes, tileSize, zNear, maxDistance, cascadeIndex, SHADOWMAP_PROJECTED_FALLBACK_MIXED_W_SIGNS );
+				return;
+			}
+			R_ShadowMapBuildCascadeClipPlanes( baseClipPlanes, ndcMins, ndcMaxs, state.clipPlanes[cascadeIndex] );
+			state.biasScale[cascadeIndex] = R_ShadowMapCascadeBiasScale( ndcMins, ndcMaxs );
+			state.clipZExtent[cascadeIndex] = ndcMaxs.z - ndcMins.z;
+			const float cropTexelSize = R_ShadowMapCascadeCropWorldTexelSize( vLight, ndcMins, ndcMaxs, tileSize );
+			state.worldTexelSize[cascadeIndex] = cropTexelSize > 0.0f ? cropTexelSize : R_ShadowMapSliceWorldTexelSize( viewDef, sliceNear, sliceFar, tileSize );
+		} else {
+			R_ShadowMapCollapseProjectedStateToSingleCascade( state, vLight, baseClipPlanes, tileSize, zNear, maxDistance, cascadeIndex, fit.fallbackReason );
+			return;
+		}
+		state.sliceNear[cascadeIndex] = sliceNear;
+		state.sliceFar[cascadeIndex] = sliceFar;
+		// stored depth is falloff-plane depth: bias normalization uses the
+		// light's falloff extent, identically for every cascade, so bias
+		// magnitude cannot jump across split boundaries
+		state.depthRange[cascadeIndex] = R_ShadowMapFalloffDepthExtent( baseClipPlanes );
+		state.texelDepthBias[cascadeIndex] = R_ShadowMapTexelDepthBias( state.worldTexelSize[cascadeIndex], state.depthRange[cascadeIndex] );
+		previousSliceNear = sliceNear;
+		sliceNear = sliceFar;
+	}
+	if ( wholeLightMap ) {
+		R_ShadowMapSetWholeLightCascade( state, vLight, baseClipPlanes, tileSize, fittedCascadeCount, maxDistance );
+	}
+}
