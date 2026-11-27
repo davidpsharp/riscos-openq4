@@ -17,3 +17,5 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/sys/sys_local.cpp: module names as on Linux.
 - src/game/gamesys/SaveGame.cpp, src/framework/Session.cpp: save ABI OS "riscos".
 - src/sys/sdl3/sdl3_backend.cpp: sets the Info window hints (Purpose, Author, Ported by, Website).
+- src/framework/Common.cpp: the settings save root may hold UnixLib path characters (<, >, :).
+- src/idlib/hashing/MD5.cpp: MD5_FileChecksum reads on after a short fread (IXFS gives them).

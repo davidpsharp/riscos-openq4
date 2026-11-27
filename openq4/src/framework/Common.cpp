@@ -2769,7 +2769,13 @@ static bool Common_SettingsSaveDirectory( std::string& directory, std::string& e
 	}
 	if ( root.size() > prefix && root.back() == '/' ) root.pop_back();
 	const char *reason = NULL;
+#ifdef __riscos__
+	// RISC OS port: the root is a UnixLib path set by !Run ("/<openQ4$Dir>/home" or
+	// "/IXFS::ROL.$/..."), whose "<", ">" and ":" are legal; paths under it are still checked.
+	if ( false ) {
+#else
 	if ( root.size() > prefix && !FS_ValidateRelativeWritePath( root.c_str() + prefix, &reason ) ) {
+#endif
 		error = std::string( "invalid configuration save root: " ) + reason;
 		return false;
 	}

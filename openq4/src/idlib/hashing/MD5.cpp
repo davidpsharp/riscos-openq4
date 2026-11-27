@@ -308,6 +308,12 @@ bool MD5_FileChecksum( const char *path, char digestHex[33] ) {
 				fclose( file );
 				return false;
 			}
+#ifdef __riscos__
+			// RISC OS port: a short read isn't the end of the file on every filing system.
+			if ( bytesRead > 0 && !feof( file ) ) {
+				continue;
+			}
+#endif
 			break;
 		}
 	}
