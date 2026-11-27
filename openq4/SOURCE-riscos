@@ -16,3 +16,4 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/sys/posix/posix_net.cpp: no SIOCGIFCONF is not fatal.
 - src/sys/sys_local.cpp: module names as on Linux.
 - src/game/gamesys/SaveGame.cpp, src/framework/Session.cpp: save ABI OS "riscos".
+- src/sys/sdl3/sdl3_backend.cpp: sets the Info window hints (Purpose, Author, Ported by, Website).

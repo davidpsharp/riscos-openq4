@@ -946,6 +946,13 @@ static void SDL3_SetAppMetadataDefaults(void) {
 	if (!SDL_SetAppMetadata(GAME_NAME, PROJECT_VERSION, "openq4")) {
 		Sys_Printf("SDL3: failed to set application metadata: %s\n", SDL_GetError());
 	}
+#ifdef __riscos__
+	// RISC OS port: the icon bar menu's Info window (riscos/sdl2 patches 02 and 09).
+	SDL_SetHint("SDL_RISCOS_APP_PURPOSE", "Quake 4 engine");
+	SDL_SetHint("SDL_RISCOS_APP_AUTHOR", "id Software, Raven; openQ4 by themuffinator");
+	SDL_SetHint("SDL_RISCOS_APP_PORTED_BY", "David Sharp");
+	SDL_SetHint("SDL_RISCOS_APP_WEBSITE", "https://davidsharp.com/riscos/openq4");
+#endif
 }
 
 /*
