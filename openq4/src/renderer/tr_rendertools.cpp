@@ -2963,6 +2963,9 @@ RB_TestGamma
 #define	BAR_HEIGHT	64
 
 void RB_TestGamma( void ) {
+#ifdef __riscos__
+	static	// RISC OS port: 1 MB is more than the stack can grow by in one step ("EMT trap")
+#endif
 	byte	image[G_HEIGHT][G_WIDTH][4];
 	int		i, j;
 	int		c, comp;
@@ -3054,6 +3057,9 @@ RB_TestGammaBias
 ==================
 */
 static void RB_TestGammaBias( void ) {
+#ifdef __riscos__
+	static	// RISC OS port: 1 MB is more than the stack can grow by in one step ("EMT trap")
+#endif
 	byte	image[G_HEIGHT][G_WIDTH][4];
 
 	if ( r_testGammaBias.GetInteger() <= 0 ) {

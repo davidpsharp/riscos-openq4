@@ -31,6 +31,10 @@ static const char *r_renderApiArgs[] = { "best", "gl", "vulkan", "gl-module", "g
 // Android has no desktop GL at all; the ES module is the only renderer built.
 #define OPENQ4_DEFAULT_RENDER_API	"gles"
 static const rendererModuleApi_t rm_platformDefaultApi = RENDER_MODULE_API_GLES;
+#elif defined( __riscos__ )
+// RISC OS port: only the built-in GL renderer (RISC3D).
+#define OPENQ4_DEFAULT_RENDER_API	"gl"
+static const rendererModuleApi_t rm_platformDefaultApi = RENDER_MODULE_API_GL;
 #else
 #define OPENQ4_DEFAULT_RENDER_API	"best"
 static const rendererModuleApi_t rm_platformDefaultApi = RENDER_MODULE_API_VULKAN;

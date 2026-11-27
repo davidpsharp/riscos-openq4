@@ -1,0 +1,31 @@
+#!/bin/sh
+# RISC OS port, copyright David Sharp 2026
+# Test cycle on RoMac: quits any running openQ4, deploys (unless -n), launches !openQ4 with the
+# given game arguments, and follows stdout until it stops growing for STALL seconds (default 90),
+# the program exits, or MAX seconds pass (default 900). Prints the tail and any fatal lines.
+#   tools/q4run [-n] [+set ... +map ...]
+top=$(cd "$(dirname "$0")/.." && pwd)
+cd "$top"
+RR=tools/rr
+A='romac/data/hd4/Work/!openQ4'
+deploy=1
+[ "$1" = "-n" ] && { deploy=0; shift; }
+$RR quit openQ4 >/dev/null 2>&1
+$RR tasks 2>/dev/null | grep -q ' openQ4$' && { echo "an openQ4 is still running"; $RR tasks | grep openQ4; }
+[ $deploy = 1 ] && tools/romac-deploy | tail -1
+rm -f "$A/stdout" "$A/stderr"
+$RR launch "Run IXFS::ROL.\$.riscos.HardDisc4.Work.!openQ4.!Run $*" 2>&1 | tail -1
+STALL=${STALL:-90}; MAX=${MAX:-900}
+t=0; last=0; still=0
+while [ $t -lt $MAX ]; do
+  sleep 10; t=$((t+10))
+  n=$(wc -c < "$A/stdout" 2>/dev/null || echo 0)
+  if [ "$n" = "$last" ]; then still=$((still+10)); else still=0; last=$n; fi
+  [ -s "$A/stderr" ] && grep -q "Fatal signal\|Sys_Error" "$A/stderr" "$A/stdout" 2>/dev/null && break
+  grep -q "Sys_Error" "$A/stdout" 2>/dev/null && break
+  [ $still -ge $STALL ] && break
+done
+echo "== after ${t}s ($(wc -l < "$A/stdout") lines)"
+grep -n "FATAL\|Sys_Error\|ms to load" "$A/stdout" | tail -12
+tail -${TAILN:-20} "$A/stdout"
+[ -s "$A/stderr" ] && { echo "== stderr"; head -15 "$A/stderr"; }

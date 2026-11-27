@@ -19,3 +19,10 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/sys/sdl3/sdl3_backend.cpp: sets the Info window hints (Purpose, Author, Ported by, Website).
 - src/framework/Common.cpp: the settings save root may hold UnixLib path characters (<, >, :).
 - src/idlib/hashing/MD5.cpp: MD5_FileChecksum reads on after a short fread (IXFS gives them).
+- src/framework/FileSystem.cpp: fs_caseSensitiveOS 0 (RISC OS filing systems ignore case; a failed open no longer lists the directory).
+- src/renderer/RendererModule.cpp: r_renderApi defaults to gl.
+- src/framework/Common.cpp: execs openq4_riscos.cfg (the port's defaults) before the saved config.
+- meson.build: links with --wrap for std::thread::hardware_concurrency (1 on RISC OS).
+- src/framework/Common.cpp: jobs_enable defaults to 0.
+- src/sys/posix/posix_threads.cpp, src/framework/Session.cpp: no async thread; tics run on the main thread.
+- src/renderer/tr_rendertools.cpp: RB_TestGamma's and RB_TestGammaBias's 1 MB images are static.

@@ -7,11 +7,11 @@
 #include <swis.h>
 
 /* The heap in a dynamic area of its own (up to 1 GB; !MesaLibs' DAClamp lifts RISC OS 5's
-   128 MB limit), so the WimpSlot only holds the program; a 4 MB stack (idTech 4 uses alloca
-   a lot); file names left as they are (no "foo.c" to "c.foo" swapping). */
+   128 MB limit), so the WimpSlot only holds the program; a 16 MB stack (idTech 4 uses alloca
+   a lot, and openQ4 has 1 MB stack frames); file names left as they are (no "foo.c" to "c.foo" swapping). */
 const char *const __dynamic_da_name = "openQ4 heap";
 int __dynamic_da_max_size = 1024 * 1024 * 1024;
-int __stack_size = 4 * 1024 * 1024;
+int __stack_size = 16 * 1024 * 1024;
 int __riscosify_control = __RISCOSIFY_NO_SUFFIX;
 
 /* UnixLib's clock_gettime counts in centiseconds. The HAL's counter 0 counts down from its
@@ -56,3 +56,8 @@ int flock(int fd, int operation)
 	(void)fd; (void)operation;
 	return 0;
 }
+
+/* std::thread::hardware_concurrency(), linked in its place (-Wl,--wrap): RISC OS runs programs on
+   one core, and UnixLib's answer started 32 job threads plus image and font workers, which
+   corrupted memory at random. */
+unsigned int __wrap__ZNSt6thread20hardware_concurrencyEv(void) { return 1; }

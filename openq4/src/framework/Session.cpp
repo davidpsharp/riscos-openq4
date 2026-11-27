@@ -10979,9 +10979,22 @@ void idSessionLocal::Frame() {
 		requestedWaitMsec = common->GetUserCmdTime( minTic ) - common->GetUserCmdTime( latchedTicBeforeWait );
 	}
 
+#ifdef __riscos__
+	// RISC OS port: no async thread (posix_threads.cpp); the tics run here, on the main thread.
+	common->Async();
+#endif
 	if ( shouldWaitForGameTic ) {
 		const int waitStartMsec = Sys_Milliseconds();
-#if defined( _WIN32 )
+#if defined( __riscos__ )
+		while( 1 ) {
+			latchedTicNumber = com_ticNumber;
+			if ( latchedTicNumber >= minTic ) {
+				break;
+			}
+			Sys_Sleep( 1 );
+			common->Async();
+		}
+#elif defined( _WIN32 )
 		// Demo / capture playback still consumes exact tics instead of repeated-state presentation.
 		while( 1 ) {
 			latchedTicNumber = com_ticNumber;

@@ -146,7 +146,12 @@ static const char *OPENQ4_JOBS_DETERMINISTIC_DEFAULT = "1";
 #else
 static const char *OPENQ4_JOBS_DETERMINISTIC_DEFAULT = "0";
 #endif
+#ifdef __riscos__
+// RISC OS port: one core and cooperative UnixLib threads, so job lists run on the calling thread.
+idCVar jobs_enable( "jobs_enable", "0", CVAR_BOOL | CVAR_ARCHIVE | CVAR_INIT | CVAR_SYSTEM, "enable the portable job service; 0 preserves all work by executing job lists synchronously" );
+#else
 idCVar jobs_enable( "jobs_enable", "1", CVAR_BOOL | CVAR_ARCHIVE | CVAR_INIT | CVAR_SYSTEM, "enable the portable job service; 0 preserves all work by executing job lists synchronously" );
+#endif
 idCVar jobs_deterministic( "jobs_deterministic", OPENQ4_JOBS_DETERMINISTIC_DEFAULT, CVAR_BOOL | CVAR_ARCHIVE | CVAR_INIT | CVAR_SYSTEM, "execute every job inline in deterministic insertion order (default on dedicated servers)" );
 idCVar jobs_numThreads( "jobs_numThreads", "0", CVAR_INTEGER | CVAR_ARCHIVE | CVAR_INIT | CVAR_SYSTEM, "portable job worker threads (0 = automatic, 1..32 = explicit)", 0, 32, idCmdSystem::ArgCompletion_Integer<0,32> );
 idCVar jobs_queueCapacity( "jobs_queueCapacity", "64", CVAR_INTEGER | CVAR_ARCHIVE | CVAR_INIT | CVAR_SYSTEM, "maximum admitted job lists; saturated submissions fail explicitly and remain retryable", 1, 1024, idCmdSystem::ArgCompletion_Integer<1,1024> );
@@ -8302,6 +8307,13 @@ void idCommonLocal::InitGame( void ) {
 	if ( platformProfileConfig.Length() > 0 && fileSystem->ReadFile( platformProfileConfig, NULL ) >= 0 ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "exec %s\n", platformProfileConfig.c_str() ) );
 	}
+#ifdef __riscos__
+	// RISC OS port: the port's defaults (window size, renderer, ...), before the saved config so the
+	// player's choices win. They live here, not on !Run's line, which RISC OS caps at 255 characters.
+	if ( fileSystem->ReadFile( "openq4_riscos.cfg", NULL ) >= 0 ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec openq4_riscos.cfg\n" );
+	}
+#endif
 
 	// skip the config file if "safe" is on the command line
 	bool migratedRenderScale = false;

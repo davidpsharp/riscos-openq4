@@ -8,7 +8,8 @@ cd "$top"
 riscos/sdk.sh riscos/package.sh >/dev/null
 W='romac/data/hd4/Work/!openQ4'
 mkdir -p "$W"
-rm -f "$W/openQ4,ff8"
-cp -R build/riscos/app/'!openQ4'/. "$W"/
+# Only changed files are copied: rewriting a pack RoMac's IXFS has cached gave it mixed
+# contents (a wrong checksum on the next run).
+rsync -rc build/riscos/app/'!openQ4'/ "$W"/
 rm -f "$W/stdout" "$W/stderr"
 echo "deployed to $W"

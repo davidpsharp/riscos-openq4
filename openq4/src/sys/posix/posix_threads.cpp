@@ -451,6 +451,12 @@ Posix_StartAsyncThread
 =================
 */
 void Posix_StartAsyncThread() {
+#ifdef __riscos__
+	// RISC OS port: UnixLib's threads share one core and switching between them corrupted memory
+	// (fields read back as zero); Session runs the async tics on the main thread instead.
+	common->Printf( "Async tics run on the main thread\n" );
+	return;
+#endif
 	if ( asyncThread.threadHandle == 0 ) {
 		Sys_CreateThread( (xthread_t)Sys_AsyncThread, NULL, THREAD_NORMAL, asyncThread, "Async", g_threads, &g_thread_count );
 	} else {
