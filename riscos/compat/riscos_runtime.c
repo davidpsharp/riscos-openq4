@@ -322,6 +322,41 @@ static int riscos_listed(const char *list, const char *p, size_t n)
   return 0;
 }
 extern const unsigned char *__real_glGetString(GLenum_ name);
+/* No silent software rendering (David's standard for RISC3D ports): if Mesa's renderer is a
+   software one (RISC3D loaded but no GPU behind it), say so once in a Wimp error box with
+   Continue and Quit (openQ4$TestNoGPU forces it, to test). openQ4$NoGPUWarn set skips it (scripted runs, or software by choice).
+   Without RISC3D at all, !Run already stops with an error. Called by the SDL3 shim once the
+   GL context exists (openQ4 calls GL through pointers, so a --wrap alone wouldn't see it). */
+void riscos_check_renderer(void)
+{
+  static int checked;
+  if (checked)
+    return;
+  checked = 1;
+  const char *r = (const char *)__real_glGetString(0x1F01 /* GL_RENDERER */);
+  if (!r || getenv("openQ4$NoGPUWarn"))
+    return;
+  if (!getenv("openQ4$TestNoGPU") && !strstr(r, "llvmpipe") && !strstr(r, "softpipe") && !strstr(r, "swrast") &&
+      !strstr(r, "Software") && !strstr(r, "software"))
+    return;
+  fprintf(stderr, "openQ4: software renderer (%s): asking whether to go on\n", r);
+  static struct { int errnum; char text[252]; } err;
+  snprintf(err.text, sizeof err.text,
+           "No 3D acceleration was found: RISC3D is not working (OpenGL is '%.40s'). "
+           "openQ4 can draw in software, but far too slowly to play. "
+           "Install RISC3D (from PackMan) before use.", r);
+  register int r0 __asm__("r0") = (int)&err;
+  register int r1 __asm__("r1") = (1 << 8) | (2 << 9); /* new style, warning */
+  register const char *r2 __asm__("r2") = "openQ4";
+  register const char *r3 __asm__("r3") = "!openq4";
+  register int r4 __asm__("r4") = 1;
+  register const char *r5 __asm__("r5") = "Continue,Quit";
+  __asm__ volatile("swi 0x600DF" /* XWimp_ReportError */
+                   : "+r"(r0), "+r"(r1) : "r"(r2), "r"(r3), "r"(r4), "r"(r5) : "r14", "cc", "memory");
+  if (r1 == 4)
+    exit(0);
+}
+
 const unsigned char *__wrap_glGetString(GLenum_ name)
 {
   static char *filtered;

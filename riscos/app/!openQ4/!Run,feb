@@ -10,7 +10,7 @@ RMEnsure SharedUnixLibrary 1.16 IfThere System:Modules.SharedULib Then RMLoad Sy
 RMEnsure SharedUnixLibrary 1.16 Error openQ4 needs SharedUnixLibrary 1.16 or later (from PackMan)
 RMEnsure ARMEABISupport 1.03 IfThere System:Modules.ARMEABISupport Then RMLoad System:Modules.ARMEABISupport
 RMEnsure ARMEABISupport 1.03 Error openQ4 needs ARMEABISupport 1.03 or later (from PackMan)
-RMEnsure RISC3D 0.05 Error openQ4 needs !RISC3D (RISC3D 0.05 or later) in !Boot.Resources, to draw with the GPU
+RMEnsure RISC3D 0.05 Error openQ4 needs RISC3D 0.05 or later (from PackMan) for 3D acceleration: without it, it can't draw
 RMEnsure PThreadTicker 0.03 RMLoad <openQ4$Dir>.PThrTicker
 | The heap is a dynamic area, which RISC OS 5 caps at 128 MB unless DAClamp (riscos-mesa's,
 | as !MesaLibs runs at boot) lifts the cap. It's system-wide and harmless to repeat.
