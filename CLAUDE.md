@@ -13,4 +13,4 @@ first, then native Pi 4 (profile there). Afterwards port themuffinator/openPR06 
 Plan and milestones: `docs/PLAN.md`. Upstream source in `openq4/` (changes marked `__riscos__`,
 listed in `openq4/SOURCE-riscos`); full clone with content packs in git-ignored `openq4-upstream/`.
 Build image: `docker build --platform linux/amd64 -t openq4-riscos riscos/docker`; run steps with
-`riscos/sdk.sh <cmd>`; test on RoMac with `tools/q4run`. Status: plays on RoMac (2026-11-28) and on a Pi 4's GPU at 8-10 fps (2026-11-29, `tools/q4pi`); tuning next.
+`riscos/sdk.sh <cmd>`; test on RoMac with `tools/q4run`. Status: plays on RoMac (2026-11-28) and on a Pi 4's GPU at ~12-19 fps (2026-11-29, `tools/q4pi`, `tools/q4pi-speeds`); tuning next (docs/PLAN.md).

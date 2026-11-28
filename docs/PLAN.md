@@ -55,7 +55,7 @@ After that, port themuffinator's openPR06 (Prey) the same way, in its own projec
   GetGameAPI) to g4_*, so its own idlib flavour stays private as in a DLL.
 - **Plays on a Pi 4 (2026-11-29, M4 started)**: pi4-socrates (2 GB, RISC OS 5.30, V3DRender, Mesa
   26.1.6 V3D 4.2): Air Defense textured on the GPU in the 800x600 window, mouse look and keys,
-  **8-10 fps**. Map load about 80 s (`docs/pi4-airdefense.png`). Test cycle `tools/q4pi`; frame
+  **8-10 fps** at first, ~12-19 fps after the tuning below. Map load about 80 s (`docs/pi4-airdefense.png`). Test cycle `tools/q4pi`; frame
   timings `tools/q4pi-speeds [+set ...]` (averages `com_speeds`).
   - Alignment faults: RISC OS 5 traps unaligned loads, RoMac doesn't. ASE model loading has one, which
     showed up as SIGSEGV at random places (UnixLib blames the interrupted user code). openQ4 clears
@@ -72,8 +72,20 @@ After that, port themuffinator's openPR06 (Prey) the same way, in its own projec
     and turns stencil shadows off: GPU about 750 MB, about 100 MB free.
   - Frame (8-10 fps): game logic 25-40 ms, renderer front end 5-20 ms, back end 50-65 ms. Halving
     the resolution doesn't help, so it's CPU-bound (Mesa's per-draw work, game code).
-- Next on the Pi: find what fills the 920 MB heap; a NEON build for the Pi (game-side SIMD); fewer
-  draw calls; narrow down the bad extension. Then polish (launcher, Choices, full screen toggle).
+  - Later the same night: the Apple GL corridor (no VBOs) is off on the Pi (`openQ4$GLCorridor 0`
+    from `!Run`; the extension filter alone fixes the textures): the opening cutscene went 9 -> 19 fps.
+  - Profile (`openQ4$Profile=<file>`: PC and R12 samples at UnixLib's scheduler callbacks, last
+    4096 written at exit; R12 names the SWI when PC is in `swi_call`): **30% of the time in
+    XV3DRender_Ioctl**, 11% in CPU skinning (`idSIMD_Generic::TransformVertsNew`, no NEON).
+    `*V3DRender`: ~14 GPU jobs a frame, 2.6 ms per buffer made, the GPU busy only ~13%. GPU timer
+    queries and soft particles off (Pi cfg): ~10 jobs a frame, gameplay outdoors 5.5 -> ~12 fps
+    (noisy; one sample each). Not yet visually checked with these last settings.
+  - `openQ4$BigAllocs` logs allocations of 4 MB or more with their callers: at the menu ~165 MB of
+    transient `std::string` buffers in 6 MB pieces and 82 MB from Mem_Alloc.
+- Next on the Pi: visual check of the last settings; fewer GPU jobs and buffers a frame (which
+  passes flush; Mesa making buffers per frame: ask Andy about V3DRender's 2.6 ms per buffer); a
+  NEON build for skinning; what fills the 920 MB heap; narrow down the bad extension. Then polish
+  (launcher, Choices, full screen toggle).
 
 ## Milestones
 - **M0 toolchain**: image builds; clang++ wrapper; Meson cross file; idlib compiles. 
