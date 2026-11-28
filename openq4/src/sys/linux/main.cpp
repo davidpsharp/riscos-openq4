@@ -1051,7 +1051,17 @@ static void Sys_HandlePendingQuitSignal( void ) {
 main
 ===============
 */
+#ifdef __riscos__
+// RISC OS port: UnixLib's main stack is 1 MB; run on a 16 MB one (riscos/compat/riscos_runtime.c).
+extern "C" int riscos_call_on_big_stack( int ( *fn )( int, const char ** ), int argc, const char **argv );
+static int Posix_Main( int argc, const char **argv );
+int main( int argc, const char **argv ) {
+	return riscos_call_on_big_stack( Posix_Main, argc, argv );
+}
+static int Posix_Main(int argc, const char **argv) {
+#else
 int main(int argc, const char **argv) {
+#endif
 #ifdef ID_MCHECK
 	// must have -lmcheck linkage
 	mcheck( abrt_func );

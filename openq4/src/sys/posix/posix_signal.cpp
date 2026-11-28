@@ -56,6 +56,7 @@ static const posixSignalRoute_t signalRoutes[] = {
 	{ SIGINT, "SIGINT", true },
 	{ SIGTERM, "SIGTERM", true },
 	{ SIGQUIT, "SIGQUIT", true },
+#ifndef __riscos__	// RISC OS port: UnixLib's own handler prints the faulting thread's backtrace
 	{ SIGILL, "SIGILL", false },
 	{ SIGTRAP, "SIGTRAP", false },
 #if defined( SIGIOT ) && SIGIOT != SIGABRT
@@ -65,6 +66,7 @@ static const posixSignalRoute_t signalRoutes[] = {
 	{ SIGFPE, "SIGFPE", false },
 	{ SIGSEGV, "SIGSEGV", false },
 	{ SIGABRT, "SIGABRT", false },
+#endif
 	{ -1, NULL, false }
 };
 
