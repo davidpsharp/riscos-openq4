@@ -185,8 +185,10 @@ static bool RendererDriverQuirk_IsAppleGL21CompatibilityFallback(
 	const bool vendorSaysApple = driverInfo.vendor != NULL && idStr::Icmp( driverInfo.vendor, "Apple" ) == 0;
 #ifdef __riscos__
 	// RISC OS port: RoMac reaches Apple's GL 2.1 through RISC3D (vendor "Mesa"), and a Pi 4's
-	// Mesa V3D 2.1 context drew every texture white on the VBO/ARB2 path; both take the corridor.
-	const bool appleGLStack = true;
+	// Mesa V3D 2.1 context drew every texture white on the VBO/ARB2 path; both take the corridor
+	// unless openQ4$GLCorridor is "0".
+	const char *riscosCorridor = getenv( "openQ4$GLCorridor" );
+	const bool appleGLStack = riscosCorridor == NULL || riscosCorridor[0] != '0';
 	(void)vendorSaysApple;
 #else
 	const bool appleGLStack = vendorSaysApple || RendererDriverQuirk_HostRunsAppleGLStack();

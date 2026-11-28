@@ -357,3 +357,48 @@ const unsigned char *__wrap_glGetString(GLenum_ name)
   }
   return (const unsigned char *)filtered;
 }
+
+/* Diagnostics: with openQ4$BigAllocs set, log allocations of 4 MB or more with their caller
+   (linked with --wrap=malloc,calloc,realloc). */
+extern void *__real_malloc(size_t);
+extern void *__real_calloc(size_t, size_t);
+extern void *__real_realloc(void *, size_t);
+static int riscos_big_allocs = -1;
+static void riscos_log_alloc(const char *what, size_t size, void *caller)
+{
+  if (riscos_big_allocs < 0)
+    riscos_big_allocs = getenv("openQ4$BigAllocs") != NULL;
+  if (riscos_big_allocs) {
+    char line[96];
+    int n = snprintf(line, sizeof line, "openQ4: %s %u KB from &%X\n", what, (unsigned)(size >> 10),
+                     (unsigned)caller);
+    write(2, line, n);
+  }
+}
+void *__wrap_malloc(size_t size)
+{
+  if (size >= (4u << 20)) riscos_log_alloc("malloc", size, __builtin_return_address(0));
+  return __real_malloc(size);
+}
+void *__wrap_calloc(size_t n, size_t size)
+{
+  if (n * size >= (4u << 20)) riscos_log_alloc("calloc", n * size, __builtin_return_address(0));
+  return __real_calloc(n, size);
+}
+void *__wrap_realloc(void *p, size_t size)
+{
+  if (size >= (4u << 20)) riscos_log_alloc("realloc", size, __builtin_return_address(0));
+  return __real_realloc(p, size);
+}
+extern void *__real__Znwj(size_t);
+extern void *__real__Znaj(size_t);
+void *__wrap__Znwj(size_t size)
+{
+  if (size >= (4u << 20)) riscos_log_alloc("new", size, __builtin_return_address(0));
+  return __real__Znwj(size);
+}
+void *__wrap__Znaj(size_t size)
+{
+  if (size >= (4u << 20)) riscos_log_alloc("new[]", size, __builtin_return_address(0));
+  return __real__Znaj(size);
+}

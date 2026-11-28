@@ -3023,7 +3023,7 @@ if is_riscos
   # RISC OS port: static ELF; UnixLib has no stack protector and the loader no RELRO or PIE.
   # RISC OS port: std::thread::hardware_concurrency reports 1 (riscos_runtime.c): one core, and
   # UnixLib's own answer made openQ4 start dozens of worker threads.
-  engine_link_args += ['-static', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString']
+  engine_link_args += ['-static', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj']
 elif host_system == 'linux' or host_system == 'android'
   linux_compile_hardening_args = []
   foreach hardening_arg : ['-fstack-protector-strong', '-D_FORTIFY_SOURCE=2']

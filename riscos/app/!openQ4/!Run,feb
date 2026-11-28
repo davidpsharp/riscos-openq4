@@ -31,6 +31,8 @@ Set XDG_CONFIG_HOME /|<openQ4$Dir>/home
 | Where V3DRender drives a GPU (a Pi), baseoq4.openq4_riscos_pi/cfg is used too (smaller textures).
 Set openQ4$Machine pi
 RMEnsure V3DRender 0.01 Unset openQ4$Machine
+| There the GPU path is faster without the Apple GL 2.1 corridor (no VBOs): openQ4$GLCorridor 0.
+If "<openQ4$Machine>" = "pi" AND "<openQ4$GLCorridor>" = "" Then Set openQ4$GLCorridor 0
 If "<openQ4$HeapMax>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$HeapMax 1024
 If "<openQ4$HeapMax>" = "" Then Set openQ4$HeapMax 768
 | The heap is a dynamic area, so the slot only holds the program (51 MB code, 120 MB static data).
