@@ -16,9 +16,11 @@ elf2aif -e build/riscos/openQ4.stripped "$A/openQ4,ff8" >/dev/null
 rm build/riscos/openQ4.stripped
 cp "$RISCOS_DEVKIT/riscos/PThrTicker,ffa" "$A/"
 cp "$RISCOS_DEVKIT/riscos/!MesaLibs/DAClamp,ffc" "$A/"
-# openQ4's own content (menus, fonts, GLSL, replacements): its packs, built by Meson.
+# openQ4's own content: pak0 (menus, HUD, fonts), built by Meson. pak1 (precomputed light grids
+# for multiplayer maps and two single-player maps; the engine builds them itself when missing)
+# and pak2 (650 MB of loading-screen pictures; the retail ones are used instead) are left out.
 mkdir -p "$A/baseoq4"
-for f in $B/baseoq4/*.pk4 $B/baseoq4/mod.json; do [ -f "$f" ] && cp "$f" "$A/baseoq4/"; done
+for f in $B/baseoq4/pak0.pk4 $B/baseoq4/mod.json; do [ -f "$f" ] && cp "$f" "$A/baseoq4/"; done
 # the GPL-3 licence text, which the binary is distributed under
 cp openq4/LICENSE "$A/LICENSE,fff"
 ls -l "$A" "$A/baseoq4"

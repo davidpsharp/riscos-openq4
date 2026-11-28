@@ -6406,12 +6406,21 @@ bool idFileSystemLocal::ValidateOpenQ4Paks( idStr &errors, bool &onlyClientPacks
 		// A server never reads presentation packs; it runs without them and
 		// leaves any copy it has out of the pure list.
 		const bool optional = expected.clientOnly;
+#elif defined( __riscos__ )
+		// RISC OS: the "bulk" packs (pak1 light grids, pak2 loadscreens, 750 MB) don't ship
+		// in the release; without them the engine uses the retail loadscreens and its own
+		// light grid fallback. They're still checked when present.
+		const bool optional = expected.bulk;
 #else
 		const bool optional = false;
 #endif
 
 		if ( !pack ) {
 			if ( optional ) {
+#ifdef __riscos__
+				common->Printf( "Optional pk4 %s/%s (%s) is not installed\n", OPENQ4_GAMEDIR, expected.name, expected.contents );
+				continue;
+#endif
 				common->Printf( "Client-only pk4 %s/%s (%s) is not installed; this server does not need it\n",
 					OPENQ4_GAMEDIR, expected.name, expected.contents );
 				continue;

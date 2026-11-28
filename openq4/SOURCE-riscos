@@ -20,6 +20,7 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/framework/Common.cpp: the settings save root may hold UnixLib path characters (<, >, :).
 - src/idlib/hashing/MD5.cpp: MD5_FileChecksum reads on after a short fread (IXFS gives them).
 - src/framework/FileSystem.cpp: fs_caseSensitiveOS 0 (RISC OS filing systems ignore case; a failed open no longer lists the directory).
+- src/framework/FileSystem.cpp: the "bulk" packs pak1 (light grids) and pak2 (loadscreens) are optional when missing (not shipped: 750 MB).
 - src/renderer/RendererModule.cpp: r_renderApi defaults to gl.
 - src/framework/Common.cpp: execs openq4_riscos.cfg (the port's defaults) before the saved config.
 - meson.build: links with --wrap for std::thread::hardware_concurrency (1 on RISC OS).
