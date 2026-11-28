@@ -22,3 +22,8 @@ for f in $B/baseoq4/*.pk4 $B/baseoq4/mod.json; do [ -f "$f" ] && cp "$f" "$A/bas
 # the GPL-3 licence text, which the binary is distributed under
 cp openq4/LICENSE "$A/LICENSE,fff"
 ls -l "$A" "$A/baseoq4"
+# openQ4's licensing overview and the licences it names: the Quake 4 SDK EULA, which covers the
+# game code linked into the binary, must go with every copy.
+cp openq4/LICENSING.md "$A/Licensing,fff"
+mkdir -p "$A/Licences"
+for f in openq4/LICENSES/*; do b=$(basename "$f"); cp "$f" "$A/Licences/${b%.*},fff"; done
