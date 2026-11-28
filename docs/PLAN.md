@@ -79,10 +79,11 @@ After that, port themuffinator's openPR06 (Prey) the same way, in its own projec
     XV3DRender_Ioctl**, 11% in CPU skinning (`idSIMD_Generic::TransformVertsNew`, no NEON).
     `*V3DRender`: ~14 GPU jobs a frame, 2.6 ms per buffer made, the GPU busy only ~13%. GPU timer
     queries and soft particles off (Pi cfg): ~10 jobs a frame, gameplay outdoors 5.5 -> ~12 fps
-    (noisy; one sample each). Not yet visually checked with these last settings.
+    (noisy; one sample each). Checked at 06:15: renders correctly, 11-12 fps in game
+    (`docs/pi4-airdefense.png`, `docs/pi4-intro.png`). Some big walls are very dark: compare with a PC.
   - `openQ4$BigAllocs` logs allocations of 4 MB or more with their callers: at the menu ~165 MB of
     transient `std::string` buffers in 6 MB pieces and 82 MB from Mem_Alloc.
-- Next on the Pi: visual check of the last settings; fewer GPU jobs and buffers a frame (which
+- Next on the Pi: fewer GPU jobs and buffers a frame (which
   passes flush; Mesa making buffers per frame: ask Andy about V3DRender's 2.6 ms per buffer); a
   NEON build for skinning; what fills the 920 MB heap; narrow down the bad extension. Then polish
   (launcher, Choices, full screen toggle).
