@@ -1,5 +1,7 @@
 /* RISC OS port, copyright David Sharp 2026 */
 #define _GNU_SOURCE /* CLOCK_MONOTONIC under -std=c11 */
+#include <stdio.h>
+#include <stdlib.h>
 /* UnixLib settings and a fine clock for openQ4 (after riscos-doom3's main.cpp/posix_main.cpp). */
 #include <time.h>
 #include <unixlib/local.h>
@@ -69,21 +71,182 @@ unsigned int __wrap__ZNSt6thread20hardware_concurrencyEv(void) { return 1; }
    ARMEABISupport. So main() runs the program on a stack of its own from the same SWI
    (ARMEABISupport_StackOp 0: R1 = pages, R2 = guard pages, R3 = name; out R2 = its top). */
 #define RISCOS_MAIN_STACK_PAGES 4096 /* 16 MB, mapped as it's used */
+/* A fault's RISC OS error (it names the address, "abort on data transfer at &..."), kept in
+   the running thread's error buffer, printed before UnixLib's own report and backtrace (which
+   can't walk clang's frames). */
+#include <signal.h>
+#include <string.h>
+#include <unistd.h>
+extern void *__pthread_running_thread;
+
+/* Diagnostics: a data abort environment handler in front of UnixLib's (and ARMEABISupport's) that
+   records each abort's pc, address (FAR), status (DFSR) and mode, then passes it on. UnixLib reports
+   only the interrupted user registers, which for an abort in a module or a callback is wherever
+   the program happened to be. */
+volatile unsigned riscos_abort_log[1 + 8 * 4];
+extern void riscos_abort_handler(void);
+extern unsigned riscos_abort_prev;
+__asm__(
+  "  .text\n"
+  "  .arm\n"
+  "  .align 2\n"
+  "  .global riscos_abort_handler\n"
+  "riscos_abort_handler:\n"
+  "  sub sp, sp, #12\n"
+  "  stmia sp, {r0, r1, r2}\n"
+  "  ldr r0, 2f\n"
+  "  ldr r1, [r0]\n"
+  "  and r2, r1, #7\n"
+  "  add r1, r1, #1\n"
+  "  str r1, [r0], #4\n"
+  "  add r0, r0, r2, lsl #4\n"
+  "  sub r1, lr, #8\n"
+  "  str r1, [r0]\n"
+  "  mrc p15, 0, r1, c6, c0, 0\n"
+  "  str r1, [r0, #4]\n"
+  "  mrc p15, 0, r1, c5, c0, 0\n"
+  "  str r1, [r0, #8]\n"
+  "  mrs r1, spsr\n"
+  "  str r1, [r0, #12]\n"
+  "  ldmia sp, {r0, r1, r2}\n"
+  "  add sp, sp, #12\n"
+  "  ldr pc, riscos_abort_prev\n"
+  "  .global riscos_abort_prev\n"
+  "riscos_abort_prev: .word 0\n"
+  "2: .word riscos_abort_log\n");
+
+static void riscos_hook_aborts(void)
+{
+  register int r0 __asm__("r0") = 3; /* the data abort handler */
+  register unsigned r1 __asm__("r1") = 0;
+  register int r2 __asm__("r2") = 0;
+  register int r3 __asm__("r3") = 0;
+  __asm__ volatile("swi 0x20040" /* XOS_ChangeEnvironment: read */
+                   : "+r"(r0), "+r"(r1), "+r"(r2), "+r"(r3) : : "r14", "cc", "memory");
+  if (!r1)
+    return;
+  riscos_abort_prev = r1;
+  {
+    register int a0 __asm__("r0") = 3;
+    register unsigned a1 __asm__("r1") = (unsigned)riscos_abort_handler;
+    register int a2 __asm__("r2") = r2;
+    register int a3 __asm__("r3") = r3;
+    __asm__ volatile("swi 0x20040" : "+r"(a0), "+r"(a1), "+r"(a2), "+r"(a3) : : "r14", "cc", "memory");
+  }
+}
+
+static void riscos_print_aborts(void)
+{
+  char line[160];
+  unsigned count = riscos_abort_log[0];
+  int n = snprintf(line, sizeof line, "openQ4: %u data aborts seen; the last:\n", count);
+  write(2, line, n);
+  for (unsigned k = count > 8 ? count - 8 : 0; k < count; k++) {
+    const volatile unsigned *e = &riscos_abort_log[1 + (k & 7) * 4];
+    n = snprintf(line, sizeof line, "  pc &%08X address &%08X status &%03X mode &%02X\n",
+                 e[0], e[1], e[2] & 0x40F, e[3] & 0x1F);
+    write(2, line, n);
+  }
+}
+
+/* RISC OS 5 runs with alignment faults on (SCTLR.A); RoMac's CPU emulation doesn't raise them.
+   openQ4 has unaligned loads (idRenderModelStatic::ConvertASEToModelSurfaces on Air Defense's
+   first models), which died on a Pi 4 as SIGSEGV. Clear the A bit while openQ4 runs (unaligned
+   LDR/STR/LDRH then work in hardware) and put it back at exit and on a fatal signal, as
+   riscos-half-life does. *Set openQ4$StrictAlign 1 leaves it on. */
+static int riscos_align_cleared;
+static void riscos_restore_align(void)
+{
+  if (riscos_align_cleared) {
+    register int r0 __asm__("r0") = 0;
+    register unsigned r1 __asm__("r1") = 2;    /* EOR: set A again */
+    register unsigned r2 __asm__("r2") = ~0u;  /* AND: keep the rest */
+    __asm__ volatile("swi 0x2006B" /* XOS_MMUControl */ : "+r"(r0), "+r"(r1), "+r"(r2) : : "r14", "cc", "memory");
+    riscos_align_cleared = 0;
+  }
+}
+static void riscos_clear_align(void)
+{
+  const char *strict = getenv("openQ4$StrictAlign");
+  if (strict && *strict == '1')
+    return;
+  register int r0 __asm__("r0") = 0;
+  register unsigned r1 __asm__("r1") = 0;
+  register unsigned r2 __asm__("r2") = ~2u;  /* new = (old AND NOT A) EOR 0 */
+  __asm__ volatile("swi 0x2006B" /* XOS_MMUControl */ : "+r"(r0), "+r"(r1), "+r"(r2) : : "r14", "cc", "memory");
+  if (r1 & 2) {          /* r1 = the old value: A was on */
+    riscos_align_cleared = 1;
+    atexit(riscos_restore_align);
+  }
+}
+
+static void riscos_fault(int sig)
+{
+  riscos_restore_align();
+  riscos_print_aborts();
+  const char *t = (const char *)__pthread_running_thread;
+  if (t) {
+    /* The registers at the fault: the running thread's saved context (__PTHREAD_CONTEXT_OFFSET 4
+       points at r0-r15 and the PSR), as UnixLib's backtrace uses them */
+    const unsigned *d = *(const unsigned *const *)(t + 4);
+    char line[400];
+    int n = snprintf(line, sizeof line, "openQ4: signal %d, heap top &%X; registers at the fault:",
+                     sig, (unsigned)sbrk(0));
+    if (d)
+      for (int i = 0; i < 17 && n < (int)sizeof line - 20; i++)
+        n += snprintf(line + n, sizeof line - n, "%s%s%d=%08X", i % 4 ? " " : "\n  ",
+                      i == 16 ? "psr" : "r", i == 16 ? 0 : i, d[i]);
+    line[n++] = '\n';
+    write(2, line, n);
+  }
+  if (t) {
+    char line[320];
+    int n = 0;
+    const char *msg = t + 0x14;   /* __PTHREAD_ERRBUF_OFFSET: errnum, then the message */
+    n += snprintf(line, sizeof line, "RISC OS error &%X: ", *(const unsigned *)(t + 0x10));
+    for (int i = 0; i < 250 && msg[i] >= 32 && n < (int)sizeof line - 2; i++)
+      line[n++] = msg[i];
+    line[n++] = '\n';
+    write(2, line, n);
+  }
+  signal(sig, SIG_DFL);
+  raise(sig);
+}
+
 int riscos_call_on_big_stack(int (*fn)(int, const char **), int argc, const char **argv)
 {
+  riscos_hook_aborts();
+  riscos_clear_align();
+  signal(SIGSEGV, riscos_fault);
+  signal(SIGBUS, riscos_fault);
+  signal(SIGILL, riscos_fault);
+  signal(SIGEMT, riscos_fault);
+  signal(SIGABRT, riscos_fault);
+  signal(SIGFPE, riscos_fault);
   register int r0 __asm__("r0") = 0;
   register int r1 __asm__("r1") = RISCOS_MAIN_STACK_PAGES;
   register int r2 __asm__("r2") = 1;
   register const char *r3 __asm__("r3") = "openQ4 main stack";
   __asm__ volatile("swi 0x79D02" /* XARMEABISupport_StackOp */
                    : "+r"(r0), "+r"(r1), "+r"(r2) : "r"(r3) : "r14", "cc", "memory");
-  if (r2 == 0)
+  const unsigned stack_top = (unsigned)r2;  /* before any call reuses r2 */
+  if (stack_top == 0) {
+    fprintf(stderr, "openQ4: no %d KB stack from ARMEABISupport; staying on UnixLib's 1 MB\n",
+            RISCOS_MAIN_STACK_PAGES * 4);
     return fn(argc, argv);
+  }
+  /* Map it all now. On a Pi 4 ARMEABISupport's on-demand mapping later failed mid-game (SIGSEGV
+     on a stack access, inside OS_SpriteOp or at a function entry) while it works on RoMac. The
+     bottom page is the guard. */
+  for (unsigned page = 1; page < RISCOS_MAIN_STACK_PAGES - 1; page++)
+    *(volatile unsigned *)(stack_top - page * 4096) = 0;
+  fprintf(stderr, "openQ4: main stack %d KB, top &%X, mapped; alignment faults %s\n",
+          RISCOS_MAIN_STACK_PAGES * 4, stack_top, riscos_align_cleared ? "off while running" : "as they were");
   {
     register int (*f)(int, const char **) __asm__("r4") = fn;
     register int a __asm__("r5") = argc;
     register const char **v __asm__("r6") = argv;
-    register int top __asm__("r7") = r2;
+    register int top __asm__("r7") = (int)stack_top;
     register int result __asm__("r0");
     __asm__ volatile(
       "mov r8, sp\n\t"
