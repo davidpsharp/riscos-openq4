@@ -768,6 +768,11 @@ static void Posix_ConsoleUpdateLayout( void ) {
 }
 
 static bool Posix_ConsoleCreateWindow( void ) {
+#ifdef __riscos__
+	// RISC OS port: SDL's RISC OS driver has one desktop window; a second one (this) made the
+	// game's window single-tasking full screen. Output goes to !openQ4.stdout and stderr.
+	return false;
+#endif
 	if ( s_consoleWindow.window != NULL ) {
 		return true;
 	}
@@ -1942,7 +1947,8 @@ void Posix_ShutdownConsole( void ) {
 void Sys_ShowSplash( void ) {
 // Android's Activity owns the launch screen. SDL permits only one Android
 // window, which must remain available for the game's graphics context.
-#if defined( USE_SDL3 ) && !defined( ID_DEDICATED ) && !defined( __ANDROID__ )
+// RISC OS port: likewise, as SDL's RISC OS driver has only one desktop window.
+#if defined( USE_SDL3 ) && !defined( ID_DEDICATED ) && !defined( __ANDROID__ ) && !defined( __riscos__ )
 	if ( s_splashWindow.window != NULL || s_splashWindow.createFailed ) {
 		return;
 	}

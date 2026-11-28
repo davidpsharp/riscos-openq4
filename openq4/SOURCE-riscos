@@ -26,3 +26,4 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/framework/Common.cpp: jobs_enable defaults to 0.
 - src/sys/posix/posix_threads.cpp, src/framework/Session.cpp: no async thread; tics run on the main thread.
 - src/renderer/tr_rendertools.cpp: RB_TestGamma's and RB_TestGammaBias's 1 MB images are static.
+- src/sys/posix/posix_syscon.cpp: no console or splash window (SDL's RISC OS driver has one desktop window).
