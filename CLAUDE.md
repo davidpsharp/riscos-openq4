@@ -13,4 +13,4 @@ first, then native Pi 4 (profile there). Afterwards port themuffinator/openPR06 
 Plan and milestones: `docs/PLAN.md`. Upstream source in `openq4/` (changes marked `__riscos__`,
 listed in `openq4/SOURCE-riscos`); full clone with content packs in git-ignored `openq4-upstream/`.
 Build image: `docker build --platform linux/amd64 -t openq4-riscos riscos/docker`; run steps with
-`riscos/sdk.sh <cmd>`. Status: M0 (toolchain), 2026-11-26.
+`riscos/sdk.sh <cmd>`; test on RoMac with `tools/q4run`. Status: plays on RoMac (2026-11-28); Pi 4 next.
