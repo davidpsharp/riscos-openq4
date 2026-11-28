@@ -53,7 +53,27 @@ After that, port themuffinator's openPR06 (Prey) the same way, in its own projec
   - RoMac needs SharedSoundBuffer and StreamManager in `!System` for sound; Rorth's crash dumps off.
 - How the game is linked: `riscos/link-game.sh` renames every symbol the game defines (but
   GetGameAPI) to g4_*, so its own idlib flavour stays private as in a DLL.
-- Next: the Pi 4 (V3DRender), profiling, then polish (launcher, Choices, full screen toggle).
+- **Plays on a Pi 4 (2026-11-29, M4 started)**: pi4-socrates (2 GB, RISC OS 5.30, V3DRender, Mesa
+  26.1.6 V3D 4.2): Air Defense textured on the GPU in the 800x600 window, mouse look and keys,
+  **8-10 fps**. Map load about 80 s (`docs/pi4-airdefense.png`). Test cycle `tools/q4pi`; frame
+  timings `tools/q4pi-speeds [+set ...]` (averages `com_speeds`).
+  - Alignment faults: RISC OS 5 traps unaligned loads, RoMac doesn't. ASE model loading has one, which
+    showed up as SIGSEGV at random places (UnixLib blames the interrupted user code). openQ4 clears
+    SCTLR.A while it runs (`openQ4$StrictAlign 1` keeps it). `riscos_runtime.c` also logs the last 8
+    data aborts (pc, address, status, mode) on a fatal signal: use it before guessing.
+  - Main stack: UnixLib's is 1 MB whatever `__stack_size` says; main runs on a 16 MB
+    ARMEABISupport stack, mapped at start.
+  - GL: with V3D's full extension list (232) every texture drew white. `glGetString(GL_EXTENSIONS)`
+    is wrapped to show only RoMac's list (`openQ4$GLExt all` shows everything; `openQ4$GLHide`
+    hides more). Which extension is to blame isn't narrowed down yet.
+  - Memory: the heap (about 920 MB in game, the same on RoMac) and the GPU's buffers share 2 GB.
+    `!Run` sets `openQ4$Machine pi` where V3DRender is loaded, and `baseoq4/openq4_riscos_pi.cfg`
+    (exec'd after the saved config) caps textures (diffuse 256, bump 128, specular 64, TGA sources)
+    and turns stencil shadows off: GPU about 750 MB, about 100 MB free.
+  - Frame (8-10 fps): game logic 25-40 ms, renderer front end 5-20 ms, back end 50-65 ms. Halving
+    the resolution doesn't help, so it's CPU-bound (Mesa's per-draw work, game code).
+- Next on the Pi: find what fills the 920 MB heap; a NEON build for the Pi (game-side SIMD); fewer
+  draw calls; narrow down the bad extension. Then polish (launcher, Choices, full screen toggle).
 
 ## Milestones
 - **M0 toolchain**: image builds; clang++ wrapper; Meson cross file; idlib compiles. 

@@ -1,0 +1,12 @@
+#!/bin/sh
+# RISC OS port, copyright David Sharp 2026
+# Frame timings on a Pi: reboots, loads Air Defense with com_speeds on plus the given +set
+# arguments, waits WAIT seconds (default 200), and averages the last 30 frames' times (ms).
+#   tools/q4pi-speeds [+set r_shadows 0 ...]
+top=$(cd "$(dirname "$0")/.." && pwd); cd "$top"
+export RO_RUN_TARGET=${RO_RUN_TARGET:-pi4-socrates}
+tools/rr reboot >/dev/null 2>&1; tools/rr cmd 'WimpMode X1024 Y768 C16M' >/dev/null 2>&1
+MAX=${WAIT:-200} STALL=100000 TAILN=0 tools/q4pi -n +set com_speeds 1 +set com_skipLoadingContinue 1 "$@" +map game/airdefense1 >/dev/null 2>&1
+tools/rr get 'openQ4.!openQ4.stdout' build/pi-logs/stdout >/dev/null 2>&1
+grep -E "^frame:" build/pi-logs/stdout | tail -30 | awk '{gsub(/[a-z]+:/," ")} {all+=$2; g+=$3; rf+=$4; bk+=$5; n++} END {if(n) printf "frames %d: all %.0f gfr %.0f rf %.0f bk %.0f ms (%.1f fps)\n", n, all/n, g/n, rf/n, bk/n, 1000*n/all; else print "no frames"}'
+tools/rr quit openQ4 >/dev/null 2>&1
