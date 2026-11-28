@@ -263,3 +263,97 @@ int riscos_call_on_big_stack(int (*fn)(int, const char **), int argc, const char
     return result;
   }
 }
+
+/* glGetString(GL_EXTENSIONS) through a filter (linked with --wrap=glGetString). The list is logged
+   once; openQ4$GLHide names more to leave out (space separated). */
+typedef unsigned int GLenum_;
+/* RoMac's list (Apple GL 2.1 through RISC3D), where openQ4 draws correctly. Only these are shown
+   unless openQ4$GLExt is "all": with Mesa V3D's full list (232) on a Pi 4 every texture drew
+   white (some newer path openQ4 takes when it sees them; not yet narrowed down). */
+static const char riscos_romac_extensions[] =
+  "GL_APPLE_aux_depth_stencil GL_APPLE_client_storage GL_APPLE_float_pixels GL_APPLE_rgb_422 "
+  "GL_APPLE_row_bytes GL_APPLE_specular_vector GL_APPLE_transform_hint GL_APPLE_ycbcr_422 "
+  "GL_ARB_depth_buffer_float GL_ARB_depth_clamp GL_ARB_depth_texture GL_ARB_draw_buffers "
+  "GL_ARB_draw_elements_base_vertex GL_ARB_draw_instanced GL_ARB_fragment_program "
+  "GL_ARB_fragment_program_shadow GL_ARB_fragment_shader GL_ARB_framebuffer_object "
+  "GL_ARB_framebuffer_sRGB GL_ARB_half_float_pixel GL_ARB_half_float_vertex "
+  "GL_ARB_multisample GL_ARB_multitexture GL_ARB_occlusion_query GL_ARB_pixel_buffer_object "
+  "GL_ARB_point_parameters GL_ARB_point_sprite GL_ARB_provoking_vertex "
+  "GL_ARB_seamless_cube_map GL_ARB_shader_objects GL_ARB_shader_texture_lod "
+  "GL_ARB_shading_language_100 GL_ARB_shadow GL_ARB_shadow_ambient GL_ARB_sync "
+  "GL_ARB_texture_border_clamp GL_ARB_texture_compression GL_ARB_texture_compression_rgtc "
+  "GL_ARB_texture_cube_map GL_ARB_texture_env_add GL_ARB_texture_env_combine "
+  "GL_ARB_texture_env_crossbar GL_ARB_texture_env_dot3 GL_ARB_texture_float "
+  "GL_ARB_texture_mirrored_repeat GL_ARB_texture_non_power_of_two GL_ARB_texture_rectangle "
+  "GL_ARB_texture_rg GL_ARB_transpose_matrix GL_ARB_vertex_array_bgra "
+  "GL_ARB_vertex_buffer_object GL_ARB_vertex_program GL_ARB_vertex_shader GL_ARB_window_pos "
+  "GL_ATI_separate_stencil GL_ATI_texture_env_combine3 GL_ATI_texture_float GL_EXT_abgr "
+  "GL_EXT_bgra GL_EXT_blend_color GL_EXT_blend_equation_separate GL_EXT_blend_func_separate "
+  "GL_EXT_blend_minmax GL_EXT_blend_subtract GL_EXT_clip_volume_hint GL_EXT_draw_buffers2 "
+  "GL_EXT_draw_range_elements GL_EXT_fog_coord GL_EXT_framebuffer_blit "
+  "GL_EXT_framebuffer_multisample GL_EXT_framebuffer_multisample_blit_scaled "
+  "GL_EXT_framebuffer_object GL_EXT_framebuffer_sRGB GL_EXT_geometry_shader4 "
+  "GL_EXT_gpu_program_parameters GL_EXT_multi_draw_arrays GL_EXT_packed_depth_stencil "
+  "GL_EXT_packed_float GL_EXT_provoking_vertex GL_EXT_rescale_normal GL_EXT_secondary_color "
+  "GL_EXT_separate_specular_color GL_EXT_shadow_funcs GL_EXT_stencil_two_side "
+  "GL_EXT_stencil_wrap GL_EXT_texture_array GL_EXT_texture_compression_s3tc "
+  "GL_EXT_texture_env_add GL_EXT_texture_filter_anisotropic GL_EXT_texture_lod_bias "
+  "GL_EXT_texture_shared_exponent GL_EXT_texture_sRGB GL_EXT_texture_sRGB_decode "
+  "GL_EXT_vertex_array_bgra GL_IBM_rasterpos_clip GL_NV_blend_square "
+  "GL_NV_conditional_render GL_NV_depth_clamp GL_NV_fog_distance "
+  "GL_NV_fragment_program_option GL_NV_fragment_program2 GL_NV_light_max_exponent "
+  "GL_NV_texgen_reflection GL_NV_vertex_program2_option GL_NV_vertex_program3 "
+  "GL_OES_EGL_image GL_SGI_color_matrix GL_SGIS_generate_mipmap GL_SGIS_texture_edge_clamp "
+  "GL_SGIS_texture_lod ";
+static int riscos_listed(const char *list, const char *p, size_t n)
+{
+  while (*list) {
+    while (*list == ' ') list++;
+    const char *e = list;
+    while (*e && *e != ' ') e++;
+    if ((size_t)(e - list) == n && strncmp(list, p, n) == 0)
+      return 1;
+    list = e;
+  }
+  return 0;
+}
+extern const unsigned char *__real_glGetString(GLenum_ name);
+const unsigned char *__wrap_glGetString(GLenum_ name)
+{
+  static char *filtered;
+  const unsigned char *s = __real_glGetString(name);
+  if (name != 0x1F03 /* GL_EXTENSIONS */ || !s)
+    return s;
+  if (!filtered) {
+    const char *hide = getenv("openQ4$GLHide");
+    const char *mode = getenv("openQ4$GLExt");
+    const int only_romac = !(mode && strcmp(mode, "all") == 0);
+    size_t len = strlen((const char *)s);
+    fprintf(stderr, "openQ4: GL_EXTENSIONS %s\n", s);
+    filtered = malloc(len + 1);
+    if (!filtered)
+      return s;
+    char *out = filtered;
+    const char *p = (const char *)s;
+    while (*p) {
+      while (*p == ' ') p++;
+      const char *e = p;
+      while (*e && *e != ' ') e++;
+      if (e > p) {
+        int hidden = hide && riscos_listed(hide, p, e - p);
+        if (only_romac && !riscos_listed(riscos_romac_extensions, p, e - p))
+          hidden = 1;
+        if (!hidden) {
+          if (out != filtered) *out++ = ' ';
+          memcpy(out, p, e - p);
+          out += e - p;
+        }
+      }
+      p = e;
+    }
+    *out = 0;
+    if (hide || only_romac)
+      fprintf(stderr, "openQ4: GL_EXTENSIONS shown %s\n", filtered);
+  }
+  return (const unsigned char *)filtered;
+}

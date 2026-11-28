@@ -8341,6 +8341,19 @@ void idCommonLocal::InitGame( void ) {
 	if ( fileSystem->ReadFile( "autoexec.cfg", NULL ) >= 0 ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec autoexec.cfg\n" );
 	}
+#ifdef __riscos__
+	// RISC OS port: the machine's limits, after the saved config so they hold (!Run sets
+	// openQ4$Machine: "pi" where V3DRender drives a GPU whose buffers share the heap's RAM).
+	{
+		const char *riscosMachine = getenv( "openQ4$Machine" );
+		if ( riscosMachine != NULL && riscosMachine[0] != '\0' ) {
+			const idStr machineCfg = va( "openq4_riscos_%s.cfg", riscosMachine );
+			if ( fileSystem->ReadFile( machineCfg.c_str(), NULL ) >= 0 ) {
+				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "exec %s\n", machineCfg.c_str() ) );
+			}
+		}
+	}
+#endif
 
 	// run cfg execution
 	cmdSystem->ExecuteCommandBuffer();
