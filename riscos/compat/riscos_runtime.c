@@ -336,7 +336,7 @@ void riscos_check_renderer(void)
   const char *r = (const char *)__real_glGetString(0x1F01 /* GL_RENDERER */);
   if (!r || getenv("openQ4$NoGPUWarn"))
     return;
-  if (!getenv("openQ4$TestNoGPU") && !strstr(r, "llvmpipe") && !strstr(r, "softpipe") && !strstr(r, "swrast") &&
+  if (!getenv("openQ4$TestNoGPU") && !strstr(r, "llvmpipe") && !strstr(r, "OffScreen") && !strstr(r, "softpipe") && !strstr(r, "swrast") &&
       !strstr(r, "Software") && !strstr(r, "software"))
     return;
   fprintf(stderr, "openQ4: software renderer (%s): asking whether to go on\n", r);
