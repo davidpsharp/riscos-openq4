@@ -180,8 +180,11 @@ static void riscos_clear_align(void)
   }
 }
 
+static void riscos_prof_start(void);
+static void riscos_prof_stop(void);
 static void riscos_fault(int sig)
 {
+  riscos_prof_stop();
   riscos_restore_align();
   riscos_print_aborts();
   const char *t = (const char *)__pthread_running_thread;
@@ -217,6 +220,7 @@ int riscos_call_on_big_stack(int (*fn)(int, const char **), int argc, const char
 {
   riscos_hook_aborts();
   riscos_clear_align();
+  riscos_prof_start();
   signal(SIGSEGV, riscos_fault);
   signal(SIGBUS, riscos_fault);
   signal(SIGILL, riscos_fault);
@@ -401,4 +405,81 @@ void *__wrap__Znaj(size_t size)
 {
   if (size >= (4u << 20)) riscos_log_alloc("new[]", size, __builtin_return_address(0));
   return __real__Znaj(size);
+}
+
+/* Profiling (after riscos-flycast's rocheck.cpp): with openQ4$Profile set to a file name, sample
+   the interrupted PC and R12 at each of UnixLib's scheduler callbacks (about 30 a second) into a
+   ring of the last 4096 samples, written at exit as little-endian (R12, PC) word pairs (R12 names the SWI
+   when PC is in UnixLib's swi_call). The stub
+   goes in front of UnixLib's CallBack handler and passes on to it. */
+#define RISCOS_PROF_PAIRS 4096
+struct riscos_prof_block { unsigned old_handler, old_r12, buffer, ring, count, mask; };
+static struct riscos_prof_block riscos_prof;
+static unsigned riscos_prof_ring[RISCOS_PROF_PAIRS * 2];
+static const char *riscos_prof_path;
+extern void riscos_prof_stub(void);
+__asm__(
+  "  .text\n"
+  "  .arm\n"
+  "  .align 2\n"
+  "  .global riscos_prof_stub\n"
+  "riscos_prof_stub:\n"
+  "  ldr r0, [r12, #8]\n"     /* the register buffer */
+  "  ldr r1, [r0, #60]\n"     /* its PC */
+  "  ldr r0, [r0, #48]\n"     /* and R12 (in UnixLib's swi_call, the SWI number) */
+  "  ldr r2, [r12, #16]\n"
+  "  ldr r3, [r12, #20]\n"
+  "  and r3, r2, r3\n"
+  "  add r2, r2, #1\n"
+  "  str r2, [r12, #16]\n"
+  "  ldr r2, [r12, #12]\n"
+  "  add r3, r2, r3, lsl #3\n"
+  "  stmia r3, {r0, r1}\n"
+  "  ldr r0, [r12, #0]\n"
+  "  ldr r12, [r12, #4]\n"
+  "  bx r0\n");
+
+static void riscos_change_callback(unsigned handler, unsigned r12, unsigned buffer,
+                                   unsigned *old_handler, unsigned *old_r12, unsigned *old_buffer)
+{
+  register unsigned r0 __asm__("r0") = 7;
+  register unsigned r1 __asm__("r1") = handler;
+  register unsigned r2 __asm__("r2") = r12;
+  register unsigned r3 __asm__("r3") = buffer;
+  __asm__ volatile("swi 0x20040" : "+r"(r0), "+r"(r1), "+r"(r2), "+r"(r3) : : "r14", "cc", "memory");
+  if (old_handler) *old_handler = r1;
+  if (old_r12) *old_r12 = r2;
+  if (old_buffer) *old_buffer = r3;
+}
+
+static void riscos_prof_stop(void)
+{
+  if (!riscos_prof_path)
+    return;
+  riscos_change_callback(riscos_prof.old_handler, riscos_prof.old_r12, riscos_prof.buffer, 0, 0, 0);
+  unsigned count = riscos_prof.count, n = count < RISCOS_PROF_PAIRS ? count : RISCOS_PROF_PAIRS;
+  FILE *f = fopen(riscos_prof_path, "wb");
+  if (f) {
+    for (unsigned k = count - n; k != count; k++)
+      fwrite(&riscos_prof_ring[(k & (RISCOS_PROF_PAIRS - 1)) * 2], 8, 1, f);
+    fclose(f);
+  }
+  fprintf(stderr, "openQ4: %u profile samples (of %u) written to %s\n", n, count, riscos_prof_path);
+  riscos_prof_path = NULL;
+}
+
+static void riscos_prof_start(void)
+{
+  const char *path = getenv("openQ4$Profile");
+  if (!path || !*path)
+    return;
+  /* Read the handler with all zeros, then install ours with UnixLib's buffer */
+  riscos_change_callback(0, 0, 0, &riscos_prof.old_handler, &riscos_prof.old_r12, &riscos_prof.buffer);
+  riscos_prof.ring = (unsigned)riscos_prof_ring;
+  riscos_prof.count = 0;
+  riscos_prof.mask = RISCOS_PROF_PAIRS - 1;
+  riscos_change_callback((unsigned)riscos_prof_stub, (unsigned)&riscos_prof, riscos_prof.buffer, 0, 0, 0);
+  riscos_prof_path = strdup(path);
+  atexit(riscos_prof_stop);
+  fprintf(stderr, "openQ4: profiling into %s\n", riscos_prof_path);
 }
