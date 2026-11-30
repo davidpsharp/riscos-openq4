@@ -11,9 +11,8 @@ A=build/riscos/app/!openQ4
 rm -rf "$A"
 mkdir -p "$A"
 cp -r riscos/app/!openQ4/. "$A"/
-arm-riscos-gnueabihf-strip -o build/riscos/openQ4.stripped $B/openQ4-client_arm
-elf2aif -e build/riscos/openQ4.stripped "$A/openQ4,ff8" >/dev/null
-rm build/riscos/openQ4.stripped
+# a mixed program (Mesa from !MesaLibs), so it stays an ELF file (&E1F), stripped; !SharedLibs runs it
+arm-riscos-gnueabihf-strip -o "$A/openQ4,e1f" $B/openQ4-client_arm
 cp "$RISCOS_DEVKIT/riscos/PThrTicker,ffa" "$A/"
 cp "$RISCOS_DEVKIT/riscos/!MesaLibs/DAClamp,ffc" "$A/"
 # openQ4's own content: pak0 (menus, HUD, fonts), built by Meson. pak1 (precomputed light grids

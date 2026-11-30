@@ -7,7 +7,7 @@ engine and game code for the retail game, ported to RISC OS 5. Ported by David S
 Home page: https://davidsharp.com/riscos/openq4
 Contact (questions, bug reports): https://davidsharp.com/contact/
 
-Version 0.1.0, a test release. It plays the single-player game: on RoMac at about
+Version 0.1.1, a test release. It plays the single-player game: on RoMac at about
 30 frames a second, and on a Raspberry Pi 4 at about 11-12 in game (smaller textures and no
 shadows there, chosen by itself). A map takes about 80 seconds to load on a Pi 4.
 
@@ -21,6 +21,9 @@ You need:
   or a Raspberry Pi 4 with V3DRender.
   If RISC3D is there but OpenGL turns out to be drawing in software (no GPU), openQ4 says so
   in a box, with Continue (far too slow to play) and Quit.
+- !MesaLibs 20.3.5-26 or later and !SharedLibs (from PackMan) in !Boot.Resources: openQ4
+  loads OpenGL from them, so a newer !MesaLibs reaches it without a new openQ4. PackMan
+  0.9.8 or later is needed to see MesaLibs; SharedLibs comes from riscos.info's source.
 - SharedUnixLibrary and ARMEABISupport (from PackMan).
 - For sound: SharedSoundBuffer and StreamManager in !System.Modules (or DigitalRenderer).
 

@@ -4,9 +4,11 @@
 #   riscos/sdk.sh riscos/configure.sh [extra meson options]
 set -e
 cd /work/openq4
+# b_asneeded off: libMesaGPU (the Pi 4 GPU driver, loaded from !MesaLibs) is called by nothing by
+# name but must be loaded.
 # Reconfigures in place when the build directory exists (WIPE=1 starts again).
 if [ -f /work/build/meson/build.ninja ] && [ -z "$WIPE" ]; then MODE=--reconfigure; else MODE=--wipe; fi
 meson setup $MODE /work/build/meson --cross-file /work/riscos/cross-riscos.ini \
-  -Dbuildtype=release -Duse_pch=false \
+  -Dbuildtype=release -Duse_pch=false -Db_asneeded=false \
   -Dbuild_renderer_vk=false -Dbuild_renderer_gles=disabled -Dopenxr=disabled -Dlinux_x11=disabled \
   -Dbuild_native_tests=false "$@"

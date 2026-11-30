@@ -8,5 +8,5 @@ libdir=${prefix}/lib
 Name: OpenAL
 Description: OpenAL Soft 1.19.1, playing through SDL 2 (renamed)
 Version: 1.19.1
-Libs: -L${libdir} -lopenalr -lSDL2r ${devkit}/lib/libEGL.a ${devkit}/lib/libOSMesa.a -lstdc++ ${devkit}/lib/libz.a -lm -lpthread
+Libs: -L${libdir} -lopenalr -lSDL2r -L${devkit}/lib/shared -lEGL -lOSMesa -lMesaGPU -ldl -lstdc++ ${devkit}/lib/libz.a -lm -lpthread
 Cflags: -I${devkit}/include -I${devkit}/include/AL -DAL_LIBTYPE_STATIC

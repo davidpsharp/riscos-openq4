@@ -4,7 +4,7 @@ content/baseoq4 (openQ4's own runtime pack sources) is taken from the clone in .
 at build time.
 
 RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
-- meson.build: is_riscos (cross file subsystem 'riscos'): devkit GL, SDL3 shim, static GL
+- meson.build: is_riscos (cross file subsystem 'riscos'): devkit GL, SDL3 shim, linked -rdynamic (mixed: Mesa from !MesaLibs)
   renderer, no updater, no hardening flags, client linked with the game object last.
 - content/baseoq4/meson.build (vendored; pak0-2 are mounted from openq4-upstream by
   riscos/sdk.sh): the game becomes riscos/link-game.sh's game_riscos.o.

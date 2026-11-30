@@ -1,7 +1,8 @@
 # RISC OS port, copyright David Sharp 2026. GPL-3.0 (see openq4/LICENSE).
 # SDL 3 for openQ4 on RISC OS: the SDL3 shim (riscos/sdl3shim) over riscos-mesa's SDL 2,
 # whose symbols are renamed SDL2_*. GL goes through EGL/OSMesa to RISC3D; libMesaGPU is the
-# Pi 4's GPU driver (V3DRender). Build: riscos/sdl2/build.sh, then riscos/sdl3shim/build.sh.
+# Pi 4's GPU driver (V3DRender, which nothing calls by name: configure.sh turns off as-needed): all three
+# loaded from !MesaLibs (a mixed program). Build: riscos/sdl2/build.sh, then riscos/sdl3shim/build.sh.
 prefix=/work/build/riscos-sdl3shim/stage
 devkit=/opt/riscos-crossdev/devkit/env
 includedir=${prefix}/include
@@ -10,5 +11,5 @@ libdir=${prefix}/lib
 Name: sdl3
 Description: SDL 3 API shim on SDL 2 for RISC OS
 Version: 3.4.18
-Libs: -L${libdir} -lSDL3 -lSDL2r ${devkit}/lib/libEGL.a ${devkit}/lib/libOSMesa.a -Wl,-u,riscos_mesa_gpu ${devkit}/lib/libMesaGPU.a -lstdc++ ${devkit}/lib/libz.a -lm -lpthread
+Libs: -L${libdir} -lSDL3 -lSDL2r -L${devkit}/lib/shared -lEGL -lOSMesa -lMesaGPU -ldl -lstdc++ ${devkit}/lib/libz.a -lm -lpthread
 Cflags: -I${includedir}

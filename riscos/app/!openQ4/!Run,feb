@@ -12,6 +12,16 @@ RMEnsure ARMEABISupport 1.03 IfThere System:Modules.ARMEABISupport Then RMLoad S
 RMEnsure ARMEABISupport 1.03 Error openQ4 needs ARMEABISupport 1.03 or later (from PackMan)
 RMEnsure RISC3D 0.05 Error openQ4 needs RISC3D 0.05 or later (from PackMan) for 3D acceleration: without it, it can't draw
 RMEnsure PThreadTicker 0.03 RMLoad <openQ4$Dir>.PThrTicker
+| The game loads Mesa (OpenGL, EGL and the Pi 4's GPU driver) from !MesaLibs through !SharedLibs'
+| loader (a "mixed" program), so a newer !MesaLibs reaches it without a new openQ4. Booting
+| !MesaLibs puts the loader into !SharedLibs if it's missing.
+If "<SharedLibs$Dir>" = "" Then IfThere Boot:Resources.!SharedLibs.!Boot Then Run Boot:Resources.!SharedLibs.!Boot
+If "<MesaLibs$Dir>" = "" Then IfThere Boot:Resources.!MesaLibs.!Boot Then Run Boot:Resources.!MesaLibs.!Boot
+If "<MesaLibs$Dir>" = "" Then Error openQ4 needs !MesaLibs (20.3.5-26 or later, from PackMan) in !Boot.Resources
+Unset openQ4$SO2
+IfThere SharedLibs:lib.ld-riscos-eabihf/so Then Set openQ4$SO2 1
+If "<openQ4$SO2>" = "" Then Error openQ4 needs !SharedLibs with ld-riscos/so/2 in !Boot.Resources: install !MesaLibs 20.3.5-26 or later from PackMan, which provides it
+Unset openQ4$SO2
 | The heap is a dynamic area, which RISC OS 5 caps at 128 MB unless DAClamp (riscos-mesa's,
 | as !MesaLibs runs at boot) lifts the cap. It's system-wide and harmless to repeat.
 /<openQ4$Dir>.DAClamp
@@ -35,7 +45,10 @@ RMEnsure V3DRender 0.01 Unset openQ4$Machine
 If "<openQ4$Machine>" = "pi" AND "<openQ4$GLCorridor>" = "" Then Set openQ4$GLCorridor 0
 If "<openQ4$HeapMax>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$HeapMax 1024
 If "<openQ4$HeapMax>" = "" Then Set openQ4$HeapMax 768
-| The heap is a dynamic area, so the slot only holds the program (51 MB code, 120 MB static data).
+| The heap is a dynamic area and Mesa is in SOManager's, so the slot only holds the program (an
+| ELF run by !SharedLibs' loader: code, static data and its zero-filled data).
+| The loader finds Mesa in !MesaLibs (checked above).
+Set openQ4$LD$Env "LD_LIBRARY_PATH=/MesaLibs:"
 WimpSlot -min 200000K -max 200000K
 Dir <openQ4$Dir>
 | Window size and renderer: baseoq4.openq4_riscos/cfg (RISC OS caps this line at 255 characters).
