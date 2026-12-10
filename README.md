@@ -4,24 +4,36 @@ Quake 4, played with [openQ4](https://github.com/themuffinator/openQ4) (open-sou
 game code for the retail game), ported to RISC OS 5. It draws with the GPU through RISC3D: on
 RoMac, RISC OS on Linux, or a Raspberry Pi 4 with V3DRender. Ported by David Sharp.
 
-Development build: not yet playable.
+Status: 0.1.1, a test release. It plays the single-player campaign: about 30 frames a second
+on RoMac and 11-12 in game on a Pi 4 (smaller textures, no shadows there).
 
 Home page: https://davidsharp.com/riscos/openq4
 Contact (questions, bug reports): https://davidsharp.com/contact/
 
 ## Playing
+Install it from PackMan (David's source, `https://davidsharp.com/riscos/pkg`), which also installs
+RISC3D, MesaLibs, SharedLibs, SharedUnixLibrary and ARMEABISupport. PackMan 0.9.8 or later is
+needed to see MesaLibs; SharedLibs comes from riscos.info's source.
+
 You need Quake 4's data from your own copy (Steam or GOG): put its `q4base` folder inside
 `!openQ4`, or set `openQ4$Base` to the folder that holds `q4base`. See `!openQ4.!Help`.
+Settings and saved games go in `!openQ4.home`, which updates leave alone.
 
 ## Building
 Cross-built in Docker with GCCSDK (GCC 10) and clang 18. See `docs/PLAN.md`:
 
-    docker build --platform linux/amd64 -t openq4-riscos riscos/docker
+    docker build --platform linux/amd64 -t openq4-riscos-26 riscos/docker
     riscos/sdk.sh riscos/sdl2/build.sh
     riscos/sdk.sh riscos/sdl3shim/build.sh
     riscos/sdk.sh riscos/configure.sh
     riscos/sdk.sh sh -c 'ninja -C build/meson'
     riscos/sdk.sh riscos/package.sh
+    riscos/release.sh          # build/openQ4-riscos-<VERSION>.zip
+
+It's a "mixed" program: UnixLib, libstdc++, SDL and OpenAL are linked in, and Mesa (OpenGL, EGL
+and the Pi's GPU driver) is loaded at run time from `!MesaLibs` through `!SharedLibs`. The image
+builds on riscos-doom3's `doom3-riscos-26`. Test on RoMac with `tools/q4run`, on a Pi 4 with
+`tools/q4pi` and `tools/q4pi-speeds`.
 
 ## Licence
 openQ4 is GPL-3.0 with id Software's additional terms; see `openq4/LICENSE` and

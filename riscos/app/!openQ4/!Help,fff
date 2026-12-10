@@ -11,6 +11,12 @@ Version 0.1.1, a test release. It plays the single-player game: on RoMac at abou
 30 frames a second, and on a Raspberry Pi 4 at about 11-12 in game (smaller textures and no
 shadows there, chosen by itself). A map takes about 80 seconds to load on a Pi 4.
 
+On a Pi 4 the smaller textures and no shadows come from !openQ4.baseoq4.openq4_riscos_pi,
+which is applied after your saved settings each time it starts, so changing those in the game's
+menus doesn't last. To choose them yourself, *Set openQ4$Machine none before starting it.
+
+Settings and saved games are kept in !openQ4.home: an update from PackMan leaves them alone.
+
 On a Pi 4 it needs about 1.7 GB of free memory: quit other programs first, and reboot if a
 game ended badly. If it stops, !openQ4.stdout and !openQ4.stderr say why.
 

@@ -12,5 +12,5 @@ modelled on `~/code/riscos-doom3` (copy its build, SDL2, launcher and RoMac tool
 first, then native Pi 4 (profile there). Afterwards port themuffinator/openPR06 in a new project.
 Plan and milestones: `docs/PLAN.md`. Upstream source in `openq4/` (changes marked `__riscos__`,
 listed in `openq4/SOURCE-riscos`); full clone with content packs in git-ignored `openq4-upstream/`.
-Build image: `docker build --platform linux/amd64 -t openq4-riscos riscos/docker`; run steps with
+Build image: `docker build --platform linux/amd64 -t openq4-riscos-26 riscos/docker`; run steps with
 `riscos/sdk.sh <cmd>`; test on RoMac with `tools/q4run`. Status: plays on RoMac (2026-11-28) and on a Pi 4's GPU at ~12-19 fps (2026-11-29, `tools/q4pi`, `tools/q4pi-speeds`); 0.1.1 (2026-11-30) is a mixed program: Mesa from !MesaLibs 20.3.5-26 via !SharedLibs, image openq4-riscos-26; release with `riscos/release.sh`, PackMan staging via website-davidsharp-com `packman/publish.py --staging openQ4`. Tuning next (docs/PLAN.md).

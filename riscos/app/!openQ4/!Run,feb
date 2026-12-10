@@ -38,11 +38,13 @@ Set XDG_CONFIG_HOME /|<openQ4$Dir>/home
 
 | The heap's most (MB, read by UnixLib): 1 GB under RoMac or RISC OS on Linux; less on a Pi, where
 | V3DRender's buffer area (up to 1 GB) needs room beside it. Set openQ4$HeapMax first to choose.
-| Where V3DRender drives a GPU (a Pi), baseoq4.openq4_riscos_pi/cfg is used too (smaller textures).
-Set openQ4$Machine pi
-RMEnsure V3DRender 0.01 Unset openQ4$Machine
+| Where V3DRender drives a GPU (a Pi), baseoq4.openq4_riscos_pi/cfg is used too (smaller textures,
+| no shadows), after the saved settings so they hold. "Set openQ4$Machine none" first skips it.
+If "<openQ4$Machine>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$Machine none
+If "<openQ4$Machine>" = "" Then Set openQ4$Machine pi
 | There the GPU path is faster without the Apple GL 2.1 corridor (no VBOs): openQ4$GLCorridor 0.
-If "<openQ4$Machine>" = "pi" AND "<openQ4$GLCorridor>" = "" Then Set openQ4$GLCorridor 0
+If "<openQ4$GLCorridor>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$GLCorridor 1
+If "<openQ4$GLCorridor>" = "" Then Set openQ4$GLCorridor 0
 If "<openQ4$HeapMax>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$HeapMax 1024
 If "<openQ4$HeapMax>" = "" Then Set openQ4$HeapMax 768
 | The heap is a dynamic area and Mesa is in SOManager's, so the slot only holds the program (an
