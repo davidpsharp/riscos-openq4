@@ -6,7 +6,7 @@
 # The unstripped ELF stays in build/meson for ro-run dump --elf.
 set -e
 cd /work
-B=build/meson
+B=${BUILD:-build/meson}
 A=build/riscos/app/!openQ4
 rm -rf "$A"
 mkdir -p "$A"

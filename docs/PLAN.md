@@ -88,6 +88,21 @@ After that, port themuffinator's openPR06 (Prey) the same way, in its own projec
   NEON build for skinning; what fills the 920 MB heap; narrow down the bad extension. Then polish
   (launcher, Choices, full screen toggle).
 
+## Frame rate, measured repeatably (2026-12-10)
+`tools/q4pi-sweep` (`tools/bench/q4bench.cfg`: Air Defense, `wait 2500` past the intro, then
+`benchmarkViewSweep 360 40000`, averaging `com_speeds` over the pan) replaces single-frame samples,
+which swung 9-18 fps between runs because the intro runs on game time. RISC3D's panel is off.
+- RoMac: 32.9 fps (gfr 6, rf 8, bk 11 ms), preset low, full textures and shadows.
+- pi4-socrates (2 GB): 18.7 fps (gfr 13, rf 12, bk 18 ms; ~10 ms more outside those).
+- pi4-plato (4 GB, other desktop): 13.3-14.2 fps on two runs; NEON build 12.2.
+- Tried, no gain: a NEON build (`RISCOS_FPU=neon BUILD=build/meson-neon`, runs fine on the Pi;
+  openQ4 has no NEON SIMD, so it's only auto-vectorisation); `*V3DRender pool 256` (2 GB socrates:
+  25 buffers refused, the run failed). The preset is already openQ4's "minimum" on the Pi, and the
+  GPU is busy a few % of the time: what's left is CPU in game code, the front end and Mesa.
+- Next leads: a PC profile of the pan (Mesa is now in shared libraries: attribute PCs by
+  SOManager's load addresses); fewer draws per frame; NEON intrinsics for skinning
+  (`idSIMD_Generic::TransformVertsNew`, 11% in the static build's profile).
+
 ## Milestones
 - **M0 toolchain**: image builds; clang++ wrapper; Meson cross file; idlib compiles. 
 - **M1 compiles**: engine + game + GL renderer compile and link for RISC OS (shim stubs OK).

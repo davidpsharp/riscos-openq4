@@ -1,0 +1,5 @@
+#!/bin/sh
+# RISC OS port, copyright David Sharp 2026
+# Averages com_speeds frame lines from an openQ4 stdout: the last N frames (default 300).
+#   tools/q4frames <stdout> [N]
+LC_ALL=C grep -a -E "^frame:" "$1" | tail -${2:-300} | awk '{gsub(/[a-z]+:/," ")} {all+=$2; g+=$3; rf+=$4; bk+=$5; n++} END {if(n) printf "frames %d: all %.0f gfr %.0f rf %.0f bk %.0f ms (%.1f fps)\n", n, all/n, g/n, rf/n, bk/n, 1000*n/all; else print "no frames"}'
