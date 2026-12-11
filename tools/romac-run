@@ -6,13 +6,14 @@
 #   tools/romac-run stop               stop it (and its romac-3d player)
 #   tools/romac-run status | log
 #
-# The app is a private copy in romac/RoMac.app (from ~/code/rol-run/build-risc3d), and
+# The app is the installed /Applications/RoMac.app (0.1.393 or later: older ones ask for David's
+# password when his APFS/GUID external SSD is plugged in; ROMAC_APP picks another), and
 # its writable data folder is romac/data (HardDisc4 with !RISC3D, !MesaLibs, !SharedLibs
 # and !Rorth added). Both are git-ignored. Screenshots come from Rorth, so no window is
 # needed: RUNWAY_NO_WINDOW keeps the run off David's screen.
 set -e
 top=$(cd "$(dirname "$0")/.." && pwd)
-app=$top/romac/RoMac.app/Contents
+app=${ROMAC_APP:-/Applications/RoMac.app}/Contents
 data=$top/romac/data
 log=$top/romac/romac.log
 pidf=$top/romac/romac.pid
@@ -28,13 +29,14 @@ start)
 	echo "started (pid $!), log $log"
 	;;
 stop)
+	# Only our own RoMac and its romac-3d children: other sessions run the same app path.
 	if running; then
+		pkill -P "$(cat "$pidf")" -f romac-3d 2>/dev/null || true
 		kill "$(cat "$pidf")"
 		for i in 1 2 3 4 5 6 7 8 9 10; do running || break; sleep 1; done
 		running && kill -9 "$(cat "$pidf")"
 	fi
 	rm -f "$pidf"
-	pkill -f "$app/Resources/romac-3d" 2>/dev/null || true
 	echo stopped
 	;;
 status) if running; then echo "running (pid $(cat "$pidf"))"; else echo "not running"; fi ;;
