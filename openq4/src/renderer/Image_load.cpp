@@ -2050,6 +2050,9 @@ static void R_AllocateCopyTextureStorage( bool isCube, GLenum copyTarget,
 	}
 }
 
+#ifdef __riscos__
+extern "C" void riscos_gl_stats_copy( const char *kind, const char *name, int x, int y, int w, int h, void *from );
+#endif
 /*
 ====================
 CopyFramebuffer
@@ -2057,6 +2060,10 @@ CopyFramebuffer
 */
 bool idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight,
 		int cubeFace ) {
+#ifdef __riscos__
+	// RISC OS port: openQ4$GLStats 2 logs which image each framebuffer copy fills, and from where.
+	riscos_gl_stats_copy( "colour", imgName.c_str(), x, y, imageWidth, imageHeight, __builtin_return_address( 0 ) );
+#endif
 	const bool isCube = opts.textureType == TT_CUBIC;
 	if ( imageWidth <= 0 || imageHeight <= 0
 			|| ( isCube && ( cubeFace < 0 || cubeFace >= 6 ) )
@@ -2249,6 +2256,10 @@ CopyDepthbuffer
 */
 bool idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight,
 		int cubeFace ) {
+#ifdef __riscos__
+	// RISC OS port: openQ4$GLStats 2 logs which image each framebuffer copy fills, and from where.
+	riscos_gl_stats_copy( "depth", imgName.c_str(), x, y, imageWidth, imageHeight, __builtin_return_address( 0 ) );
+#endif
 	const bool isCube = opts.textureType == TT_CUBIC;
 	if ( imageWidth <= 0 || imageHeight <= 0
 			|| ( isCube && ( cubeFace < 0 || cubeFace >= 6 ) )

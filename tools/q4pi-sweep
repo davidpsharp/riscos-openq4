@@ -3,21 +3,24 @@
 # Repeatable frame timings on a Pi: reboots, runs q4bench.cfg (Air Defense, then once the intro
 # is over a 360-degree pan over 40 s, benchmarkViewSweep), and averages com_speeds over the pan.
 # PI_SET sets a system variable, PI_CMD runs a * command after the reboot; arguments go to the game.
+# BENCH=q4prof runs tools/bench/q4prof.cfg instead, which quits by itself after the pan (for
+# openQ4$Profile, whose samples are written at exit): PI_SET='openQ4$Profile <file>'.
 #   tools/q4pi-sweep [+set ...]
 top=$(cd "$(dirname "$0")/.." && pwd); cd "$top"
 export RO_RUN_TARGET=${RO_RUN_TARGET:-pi4-socrates}
-tools/rr put tools/bench/q4bench.cfg 'openQ4.!openQ4.q4base.q4bench/cfg' >/dev/null 2>&1 ||
+B=${BENCH:-q4bench}
+tools/rr put tools/bench/$B.cfg "openQ4.!openQ4.q4base.$B/cfg" >/dev/null 2>&1 ||
   { echo "can't put q4bench.cfg"; exit 1; }
 tools/rr reboot >/dev/null 2>&1; tools/rr cmd 'WimpMode X1024 Y768 C16M' >/dev/null 2>&1
 tools/rr cmd 'Set RISC3D$HUD off' >/dev/null 2>&1
 [ -n "$PI_SET" ] && tools/rr cmd "Set $PI_SET" >/dev/null 2>&1
 [ -n "$PI_CMD" ] && tools/rr cmd "$PI_CMD" >/dev/null 2>&1
-MAX=${WAIT:-700} STALL=100000 TAILN=0 tools/q4pi -n "$@" +exec q4bench.cfg >/dev/null 2>&1 &
+MAX=${WAIT:-700} STALL=100000 TAILN=0 tools/q4pi -n "$@" +exec $B.cfg >/dev/null 2>&1 &
 p=$!
 L=build/pi-logs/stdout
 while kill -0 $p 2>/dev/null; do
   sleep 15
-  grep -q "benchmarkViewSweep: complete" $L 2>/dev/null && { kill $p 2>/dev/null; break; }
+  [ "$B" = q4bench ] && grep -q "benchmarkViewSweep: complete" $L 2>/dev/null && { kill $p 2>/dev/null; break; }
 done
 wait $p 2>/dev/null
 tools/rr get 'openQ4.!openQ4.stdout' $L >/dev/null 2>&1

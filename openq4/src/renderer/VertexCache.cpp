@@ -451,7 +451,14 @@ void idVertexCache::Shutdown() {
 idVertexCache::Alloc
 ===========
 */
+#ifdef __riscos__
+extern "C" void riscos_gl_stats_alloc( int size, int index, void *from );
+#endif
 void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool indexBuffer ) {
+#ifdef __riscos__
+	// RISC OS port: openQ4$GLStats 2 logs who makes static vertex-cache blocks (every 300th frame).
+	riscos_gl_stats_alloc( size, indexBuffer, __builtin_return_address( 0 ) );
+#endif
 	if ( R_RenderThread_OnRenderThread() && R_RenderThread_FrontEndMayOverlap() ) {
 		*buffer = AllocFrameTemp( data, size, indexBuffer );
 		return;

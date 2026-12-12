@@ -36,3 +36,4 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/sys/linux/main.cpp: main runs the program on a 16 MB stack (UnixLib's is 1 MB).
 - src/renderer/RendererCaps.cpp: every GL 2.1 compatibility context takes the Apple GL 2.1 corridor unless openQ4$GLCorridor is 0 (!Run sets it on a Pi).
 - src/framework/Common.cpp: execs openq4_riscos_<openQ4$Machine>.cfg after the saved config (pi: smaller textures).
+- riscos/compat/riscos_glstats.c, Image_load.cpp CopyFramebuffer/CopyDepthbuffer, VertexCache.cpp Alloc: openQ4$GLStats 2 diagnostics (which image each screen copy fills, static vertex-cache allocations), 2026-12-12.

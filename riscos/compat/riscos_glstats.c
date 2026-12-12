@@ -33,6 +33,10 @@ static const char *const sname[S_COUNT] = { "glReadPixels", "glCopyTexSubImage2D
   "glFenceSync", "SwapWindow" };
 static unsigned calls[S_COUNT];
 static uint64_t usec[S_COUNT];
+static unsigned wcalls[S_COUNT], wframes;  /* at the start of the 5 s window */
+static uint64_t wusec[S_COUNT];
+static int verbose;
+void riscos_gl_stats_osbyte_report(unsigned wf);                        /* openQ4$GLStats 2: log each texture and buffer creation */
 
 static void report(void)
 {
@@ -47,7 +51,9 @@ static void report(void)
 static int enabled(void)
 {
   if (on < 0) {
-    on = getenv("openQ4$GLStats") != NULL;
+    const char *v = getenv("openQ4$GLStats");
+    on = v != NULL;
+    verbose = v && atoi(v) >= 2;
     if (on) { t_start = now_us(); atexit(report); }
   }
   return on;
@@ -61,10 +67,31 @@ void riscos_gl_stats_swap(uint64_t us)
   uint64_t t = now_us();
   if (t - last >= 5000000u) {         /* a running count, to compare with V3DRender's presents */
     last = t;
-    fprintf(stderr, "openQ4: %u swaps at %.1f s\n", frames, (t - t_start) / 1e6);
+    fprintf(stderr, "openQ4: %u swaps at %.1f s; last 5 s per frame (calls/ms):", frames, (t - t_start) / 1e6);
+    unsigned wf = frames - wframes;
+    for (int i = 0; i < S_COUNT; i++) {
+      if (calls[i] != wcalls[i] && wf)
+        fprintf(stderr, " %s %.1f/%.2f", sname[i] + (sname[i][0] == 'g' && sname[i][1] == 'l' ? 2 : 0),
+                (double)(calls[i] - wcalls[i]) / wf, (usec[i] - wusec[i]) / 1000.0 / wf);
+      wcalls[i] = calls[i]; wusec[i] = usec[i];
+    }
+    riscos_gl_stats_osbyte_report(wf);
+    wframes = frames;
+    fputc('\n', stderr);
   }
 }
 int riscos_gl_stats_on(void) { return enabled(); }
+void riscos_gl_stats_alloc(int size, int index, void *from)
+{
+  if (enabled() && verbose && frames % 300 == 0)
+    fprintf(stderr, "openQ4: frame %u vertex cache alloc %d bytes%s from %p\n", frames, size, index ? " (index)" : "", from);
+}
+/* openQ4$GLStats 2: every 300th frame, each framebuffer copy (idImage::CopyFramebuffer/Depthbuffer) */
+void riscos_gl_stats_copy(const char *kind, const char *name, int x, int y, int w, int h, void *from)
+{
+  if (enabled() && verbose && frames % 300 == 0)
+    fprintf(stderr, "openQ4: frame %u copy %s into %s %d,%d %dx%d from %p\n", frames, kind, name, x, y, w, h, from);
+}
 
 #define TIMED(k, call) do { if (!enabled()) { call; } else { uint64_t t0 = now_us(); call; usec[k] += now_us() - t0; calls[k]++; } } while (0)
 #define TIMEDR(k, T, call) do { if (!enabled()) return call; uint64_t t0 = now_us(); T r = call; usec[k] += now_us() - t0; calls[k]++; return r; } while (0)
@@ -73,7 +100,17 @@ int riscos_gl_stats_on(void) { return enabled(); }
 void __real_glReadPixels(int, int, int, int, unsigned, unsigned, void *);
 void __wrap_glReadPixels(int x, int y, int w, int h, unsigned f, unsigned t, void *p) { TIMED(S_ReadPixels, __real_glReadPixels(x, y, w, h, f, t, p)); }
 void __real_glCopyTexSubImage2D(unsigned, int, int, int, int, int, int, int);
-void __wrap_glCopyTexSubImage2D(unsigned a, int b, int c, int d, int e, int f, int g, int h) { TIMED(S_CopyTexSubImage2D, __real_glCopyTexSubImage2D(a, b, c, d, e, f, g, h)); }
+void __wrap_glCopyTexSubImage2D(unsigned a, int b, int c, int d, int e, int f, int g, int h)
+{
+  if (!enabled()) { __real_glCopyTexSubImage2D(a, b, c, d, e, f, g, h); return; }
+  uint64_t t0 = now_us();
+  __real_glCopyTexSubImage2D(a, b, c, d, e, f, g, h);
+  uint64_t dt = now_us() - t0;
+  usec[S_CopyTexSubImage2D] += dt; calls[S_CopyTexSubImage2D]++;
+  if (verbose && (frames % 300 == 0 || dt > 5000))
+    fprintf(stderr, "openQ4: frame %u CopyTexSubImage2D %dx%d %.2f ms from %p\n", frames, g, h, dt / 1000.0,
+            __builtin_return_address(0));
+}
 void __real_glCopyTexImage2D(unsigned, int, unsigned, int, int, int, int, int);
 void __wrap_glCopyTexImage2D(unsigned a, int b, unsigned c, int d, int e, int f, int g, int h) { TIMED(S_CopyTexImage2D, __real_glCopyTexImage2D(a, b, c, d, e, f, g, h)); }
 void __real_glFinish(void);
@@ -85,7 +122,17 @@ void __wrap_glDrawElements(unsigned m, int c, unsigned t, const void *i) { TIMED
 void __real_glDrawArrays(unsigned, int, int);
 void __wrap_glDrawArrays(unsigned m, int f, int c) { TIMED(S_DrawArrays, __real_glDrawArrays(m, f, c)); }
 void __real_glTexImage2D(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);
-void __wrap_glTexImage2D(unsigned a, int b, int c, int d, int e, int f, unsigned g, unsigned h, const void *p) { TIMED(S_TexImage2D, __real_glTexImage2D(a, b, c, d, e, f, g, h, p)); }
+void __wrap_glTexImage2D(unsigned a, int b, int c, int d, int e, int f, unsigned g, unsigned h, const void *p)
+{
+  if (!enabled()) { __real_glTexImage2D(a, b, c, d, e, f, g, h, p); return; }
+  uint64_t t0 = now_us();
+  __real_glTexImage2D(a, b, c, d, e, f, g, h, p);
+  uint64_t dt = now_us() - t0;
+  usec[S_TexImage2D] += dt; calls[S_TexImage2D]++;
+  if (verbose)
+    fprintf(stderr, "openQ4: frame %u TexImage2D %x lvl %d %dx%d fmt %x/%x/%x data %s %.2f ms from %p\n", frames,
+            a, b, d, e, c, g, h, p ? "yes" : "no", dt / 1000.0, __builtin_return_address(0));
+}
 void __real_glTexSubImage2D(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);
 void __wrap_glTexSubImage2D(unsigned a, int b, int c, int d, int e, int f, unsigned g, unsigned h, const void *p) { TIMED(S_TexSubImage2D, __real_glTexSubImage2D(a, b, c, d, e, f, g, h, p)); }
 void __real_glClear(unsigned);
@@ -94,11 +141,26 @@ void __wrap_glClear(unsigned m) { TIMED(S_Clear, __real_glClear(m)); }
 /* extensions, through SDL_GL_GetProcAddress */
 typedef void (*fp)(void);
 static void (*r_BindFramebuffer)(unsigned, unsigned);
-static void h_BindFramebuffer(unsigned a, unsigned b) { TIMED(S_BindFramebuffer, r_BindFramebuffer(a, b)); }
+static void h_BindFramebuffer(unsigned a, unsigned b)
+{
+  TIMED(S_BindFramebuffer, r_BindFramebuffer(a, b));
+  if (on > 0 && verbose && frames % 300 == 0)
+    fprintf(stderr, "openQ4: frame %u BindFramebuffer %x %u from %p\n", frames, a, b, __builtin_return_address(0));
+}
 static void (*r_BlitFramebuffer)(int, int, int, int, int, int, int, int, unsigned, unsigned);
 static void h_BlitFramebuffer(int a, int b, int c, int d, int e, int f, int g, int h, unsigned m, unsigned fl) { TIMED(S_BlitFramebuffer, r_BlitFramebuffer(a, b, c, d, e, f, g, h, m, fl)); }
 static void (*r_BufferData)(unsigned, intptr_t, const void *, unsigned);
-static void h_BufferData(unsigned a, intptr_t s, const void *d, unsigned u) { TIMED(S_BufferData, r_BufferData(a, s, d, u)); }
+static void h_BufferData(unsigned a, intptr_t s, const void *d, unsigned u)
+{
+  if (!enabled()) { r_BufferData(a, s, d, u); return; }
+  uint64_t t0 = now_us();
+  r_BufferData(a, s, d, u);
+  uint64_t dt = now_us() - t0;
+  usec[S_BufferData] += dt; calls[S_BufferData]++;
+  if (verbose)
+    fprintf(stderr, "openQ4: frame %u BufferData %x %ld bytes data %s usage %x %.2f ms from %p\n", frames, a,
+            (long)s, d ? "yes" : "no", u, dt / 1000.0, __builtin_return_address(0));
+}
 static void (*r_BufferSubData)(unsigned, intptr_t, intptr_t, const void *);
 static void h_BufferSubData(unsigned a, intptr_t o, intptr_t s, const void *d) { TIMED(S_BufferSubData, r_BufferSubData(a, o, s, d)); }
 static void *(*r_MapBuffer)(unsigned, unsigned);
@@ -139,4 +201,25 @@ void *riscos_gl_hook(const char *n, void *real)
   H("glDrawRangeElements", r_DrawRangeElements, h_DrawRangeElements)
 #undef H
   return real;
+}
+
+/* _kernel_osbyte, --wrap'ped (SDL's keyboard scan): calls and time per reason code, printed with
+   the 5 s window when openQ4$GLStats is set. */
+int __real__kernel_osbyte(int, int, int);
+static unsigned ob_calls[256];
+static uint64_t ob_usec[256];
+int __wrap__kernel_osbyte(int op, int x, int y)
+{
+  if (on <= 0) return __real__kernel_osbyte(op, x, y);
+  uint64_t t0 = now_us();
+  int r = __real__kernel_osbyte(op, x, y);
+  ob_usec[op & 255] += now_us() - t0; ob_calls[op & 255]++;
+  return r;
+}
+void riscos_gl_stats_osbyte_report(unsigned wf)
+{
+  for (int i = 0; i < 256; i++)
+    if (ob_calls[i] && wf)
+      fprintf(stderr, " OSByte%d %.1f/%.2f", i, (double)ob_calls[i] / wf, ob_usec[i] / 1000.0 / wf);
+  memset(ob_calls, 0, sizeof ob_calls); memset(ob_usec, 0, sizeof ob_usec);
 }
