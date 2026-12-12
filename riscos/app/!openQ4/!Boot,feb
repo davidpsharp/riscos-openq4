@@ -1,4 +1,6 @@
 | RISC OS port, copyright David Sharp 2026
-| !Boot for openQ4
-IfThere <openQ4$Dir> Then Else Set openQ4$Dir <Obey$Dir>
+| !Boot for openQ4: the icon, when the Filer first sees the application.
+| IfThere <openQ4$Dir> fails ("Parameter expansion contains unrecognised characters") when the
+| variable is unset, so test for the empty string instead.
+If "<openQ4$Dir>"="" Then Set openQ4$Dir <Obey$Dir>
 IconSprites <Obey$Dir>.!Sprites
