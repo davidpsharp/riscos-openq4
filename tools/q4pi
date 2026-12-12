@@ -24,6 +24,7 @@ if $RR stat "$R.stdout" >/dev/null 2>&1; then
 fi
 # the disc's root, from where Rorth lives (!Boot.Choices...!Rorth on socrates, $.!Rorth on plato)
 dir=$($RR info 2>/dev/null | awk '/^dir:/{print $2}' | sed 's/\.\$\..*/.$/')
+$RR cmd "Set openQ4$NoErrorBox 1" >/dev/null 2>&1   # no fatal-error box to block the run
 $RR launch "Run $dir.code.openQ4.!openQ4.!Run $*" 2>&1 | tail -1
 STALL=${STALL:-90}; MAX=${MAX:-900}
 t=0; last=0; still=0

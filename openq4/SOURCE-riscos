@@ -14,6 +14,7 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/sys/posix/posix_main.cpp: Sys_DLL_* return the linked-in GetGameAPI.
 - src/framework/Common.cpp: the game "module" needs no file on RISC OS.
 - src/sys/posix/posix_net.cpp: no SIOCGIFCONF is not fatal.
+- src/sys/posix/posix_main.cpp: Sys_Error also shows the error in a Wimp box (riscos_fatal_box; missing game data gets a plain message), as stdout goes to a file.
 - src/sys/sys_local.cpp: module names as on Linux.
 - src/game/gamesys/SaveGame.cpp, src/framework/Session.cpp: save ABI OS "riscos".
 - src/sys/sdl3/sdl3_backend.cpp: sets the Info window hints (Purpose, Author, Ported by, Website).

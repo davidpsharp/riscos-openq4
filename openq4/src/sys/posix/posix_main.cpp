@@ -1928,6 +1928,9 @@ Sys_Error
 ================
 */
 #if defined( OPENQ4_POSIX_OWNS_COMMON_SYS )
+#ifdef __riscos__
+extern "C" void riscos_fatal_box( const char *text );	// riscos/compat/riscos_runtime.c
+#endif
 void Sys_Error(const char *error, ...) {
 	va_list argptr;
 	char text[MAX_POSIX_PRINT_MSG];
@@ -1950,6 +1953,10 @@ void Sys_Error(const char *error, ...) {
 	Sys_AndroidLogFlush();
 #endif
 	Sys_Printf( "Sys_Error: %s\n", text );
+#ifdef __riscos__
+	// RISC OS port: stdout goes to a file, so show the error in a box too.
+	riscos_fatal_box( text );
+#endif
 	Posix_ConsoleFatalErrorWait();
 
 	Posix_Exit( EXIT_FAILURE );

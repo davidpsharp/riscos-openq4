@@ -357,6 +357,43 @@ void riscos_check_renderer(void)
     exit(0);
 }
 
+/* A fatal error goes to stdout, which a player doesn't see: show it in a Wimp error box too
+   (called from Sys_Error). Missing game data gets its own plain message; anything else shows its
+   first paragraph. openQ4$NoErrorBox set skips the box (scripted test runs). */
+void riscos_fatal_box(const char *text)
+{
+  if (!text || getenv("openQ4$NoErrorBox"))
+    return;
+  static struct { int errnum; char text[252]; } err;
+  if (strstr(text, "media pk4 files are missing") || strstr(text, "must be installed in"))
+    snprintf(err.text, sizeof err.text,
+             "Quake 4's game data wasn't found. Copy the q4base folder from your own copy of "
+             "Quake 4 (Steam or GOG) into !openQ4, or set openQ4$Base to the folder that holds "
+             "it. See !Help.");
+  else {
+    const char *end = strstr(text, "\n\n");
+    int n = end ? (int)(end - text) : (int)strlen(text);
+    while (n > 0 && (text[n - 1] == '\n' || text[n - 1] == ' '))
+      n--;
+    const char *more = " (More in !openQ4.stdout.)";
+    int room = (int)sizeof err.text - 1 - (int)strlen(more);
+    if (n > room)
+      n = room;
+    snprintf(err.text, sizeof err.text, "%.*s%s", n, text, more);
+  }
+  for (char *c = err.text; *c; c++)
+    if (*c == '\n' || *c == '\t')
+      *c = ' ';
+  register int r0 __asm__("r0") = (int)&err;
+  register int r1 __asm__("r1") = (1 << 8) | (3 << 9); /* new style, error */
+  register const char *r2 __asm__("r2") = "openQ4";
+  register const char *r3 __asm__("r3") = "!openq4";
+  register int r4 __asm__("r4") = 1;
+  register const char *r5 __asm__("r5") = "Quit";
+  __asm__ volatile("swi 0x600DF" /* XWimp_ReportError */
+                   : "+r"(r0), "+r"(r1) : "r"(r2), "r"(r3), "r"(r4), "r"(r5) : "r14", "cc", "memory");
+}
+
 const unsigned char *__wrap_glGetString(GLenum_ name)
 {
   static char *filtered;
