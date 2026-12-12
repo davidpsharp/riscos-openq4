@@ -103,6 +103,24 @@ which swung 9-18 fps between runs because the intro runs on game time. RISC3D's 
   SOManager's load addresses); fewer draws per frame; NEON intrinsics for skinning
   (`idSIMD_Generic::TransformVertsNew`, 11% in the static build's profile).
 
+## Frames shown on a Pi 4 (2026-12-12)
+The 2026-12-10 figures above were partly wrong: q4bench.cfg's `wait` counts frames, so its pan
+fell in the intro cutscene, at a point that depended on the build's speed. It now sets
+`g_autoSkipCinematics 1` and pans in the playable starting room.
+- **Frames shown, not the game's fps:** `*V3DRender requests zero` ... `requests` over a timed
+  stretch gives PRESENT calls a second. Before tonight ~6 shown while the game counted ~21: SDL's
+  RISC OS swap held frames and the next swap replaced them (riscos/sdl2/patches/10, KB lesson
+  2026-12-12). Now 11-13 shown on plato, ~15 on socrates; RoMac's pan 40.8 fps.
+- TAA (`r_temporalAA` 2, automatic) only ran in the letterboxed intro, at ~14 fps: off on the Pi.
+- Fixed: a string search of every GL extension on each texture bind (Image_load.cpp); the upload
+  ring is written with unsynchronized maps and not orphaned each frame (no measurable change).
+- Where the time goes now (profile + `openQ4$GLStats` + V3DRender requests, gameplay pan):
+  waiting in V3DRender ~21% (SYNCOBJ_WAIT ~10 ms a present: the CPU waits for the GPU's frame;
+  CREATE_BO 3-19 ms each, ~10 a second), Mesa 13%, CPU skinning 10%, memcpy 4%, sound ~3%.
+- Next: why each present waits a whole GPU frame (EGL's overlap needs the old back buffer unread:
+  check SDL's surface attributes / damage); fewer new buffers a frame (Mesa's uploader); NEON
+  skinning; `*V3DRender pool 256 reserve 128` helped plato (4 GB), hurt socrates (2 GB).
+
 ## Milestones
 - **M0 toolchain**: image builds; clang++ wrapper; Meson cross file; idlib compiles. 
 - **M1 compiles**: engine + game + GL renderer compile and link for RISC OS (shim stubs OK).
