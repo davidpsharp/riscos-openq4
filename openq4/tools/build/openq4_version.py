@@ -238,6 +238,17 @@ def detect_git_metadata(source_root: Path) -> tuple[str, bool, int]:
         except ValueError:
             commit_count = 0
 
+    # RISC OS port: openq4/ is a copy of upstream inside the port's own repository, so git counts
+    # the port's commits (a few dozen), and savegames then carry a build number below the oldest
+    # one openQ4 restores: every save was refused. UPSTREAM-COMMIT-COUNT holds upstream's count at
+    # the imported revision; the larger of the two is used.
+    pinned = source_root / "UPSTREAM-COMMIT-COUNT"
+    if pinned.is_file():
+        try:
+            commit_count = max(commit_count, int(pinned.read_text().strip()))
+        except ValueError:
+            pass
+
     return short_sha, bool(dirty_raw), commit_count
 
 
