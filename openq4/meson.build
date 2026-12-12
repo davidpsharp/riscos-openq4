@@ -3026,7 +3026,7 @@ if is_riscos
   # UnixLib has no stack protector and the loader no RELRO or PIE.
   # RISC OS port: std::thread::hardware_concurrency reports 1 (riscos_runtime.c): one core, and
   # UnixLib's own answer made openQ4 start dozens of worker threads.
-  engine_link_args += ['-rdynamic', '-Wl,-rpath-link=/opt/riscos-crossdev/toolchain/env/arm-riscos-gnueabihf/lib/mixed-stubs', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=glReadPixels,--wrap=glCopyTexSubImage2D,--wrap=glCopyTexImage2D,--wrap=glFinish,--wrap=glFlush,--wrap=glDrawElements,--wrap=glDrawArrays,--wrap=glTexImage2D,--wrap=glTexSubImage2D,--wrap=glClear,--wrap=_kernel_osbyte', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj']
+  engine_link_args += ['-rdynamic', '-Wl,-rpath-link=/opt/riscos-crossdev/toolchain/env/arm-riscos-gnueabihf/lib/mixed-stubs', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=glReadPixels,--wrap=glCopyTexSubImage2D,--wrap=glCopyTexImage2D,--wrap=glFinish,--wrap=glFlush,--wrap=glDrawElements,--wrap=glDrawArrays,--wrap=glTexImage2D,--wrap=glTexSubImage2D,--wrap=glClear,--wrap=_kernel_osbyte,--wrap=glPopAttrib,--wrap=glPopClientAttrib', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj']
 elif host_system == 'linux' or host_system == 'android'
   linux_compile_hardening_args = []
   foreach hardening_arg : ['-fstack-protector-strong', '-D_FORTIFY_SOURCE=2']

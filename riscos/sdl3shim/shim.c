@@ -499,10 +499,12 @@ bool SDL_GL_MakeCurrent(SDL_Window *w, SDL_GLContext c) { return s2_gl_make_curr
 bool SDL_GL_DestroyContext(SDL_GLContext c) { s2_gl_delete_context((void *)c); return true; }
 extern int riscos_gl_stats_on(void);
 extern void riscos_gl_stats_swap(unsigned long long us);
+extern void riscos_gl_swapped(void);
 extern int riscos_clock_gettime(clockid_t clk, struct timespec *ts);
 /* GL call statistics (riscos/compat/riscos_glstats.c, openQ4$GLStats): frames and swap time */
 bool SDL_GL_SwapWindow(SDL_Window *w)
 {
+  riscos_gl_swapped();
   if (!riscos_gl_stats_on()) { s2_gl_swap(W2(w)); return true; }
   struct timespec a, b;
   riscos_clock_gettime(CLOCK_MONOTONIC, &a);

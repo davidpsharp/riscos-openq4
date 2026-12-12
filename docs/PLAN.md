@@ -135,6 +135,29 @@ fell in the intro cutscene, at a point that depended on the build's speed. It no
 - Next: find what makes ~10 new BOs a second (Mesa-side instrumentation); the slow view; NEON
   skinning (idSIMD_Generic::TransformVertsNew); fewer draws (state sorting).
 
+### Evening of 2026-12-12 (the slow view found: tile_alloc)
+- Plato updated to !MesaLibs 20.3.5-28 (was older; the old one is in `$.Old-MesaLibs`); RISC3D 0.15
+  and V3DRender 0.60 were already the latest. -28 alone: pan 21.2 -> 22.1 fps.
+- **The slow view is Mesa's tile_alloc.** A libMesaGPU tallying new BOs by Mesa's name
+  (`riscos/mesa-tests/`, built with `tools/mesa-docker`) showed a new `tile_alloc` of a new size
+  (1 -> 4 MB) almost every frame there: its size follows the draw count (600-850 draws), and the BO
+  cache only gives one up to 25% bigger. 10-28 ms each. Power-of-two rounding in Mesa, or
+  `V3DM$TileAlloc 512` with the released Mesa: slow stretch 7.6-12.9 -> 15-19 fps, pan 22.1 -> 24.0-24.4.
+  openQ4 sets V3DM$TileAlloc 512 on a Pi at GL start and unsets it after 10 swaps (riscos_glstats.c),
+  so other programs keep 4 MB (0 A.D. needs it). No resets; 2 binner overflows a pan. Reported to Andy
+  (David's draft email, Google Doc) with the diff.
+- Not it (measured): 512 MB BO cache; game temp vertex buffers (no overflow: ~350 KB a frame of 2 MB);
+  rounding static VBO sizes (R_CreateAmbientCache makes 3-33 new VBOs a frame for animated models,
+  but they come from the cache); bse_render 0 (slow view unchanged); V3DM$Fences.
+- `V3DM$CallTime 1` (busy frame, 60 ms): Mesa's GL functions ~17 ms, glDrawElements 18-22 us x
+  450-850. glActiveTexture 1,527 a frame (two trackers, GL_SelectTexture and idGLStateCache, not seeing
+  each other): filtered at the entry point (riscos_glstats.c, `openQ4$GLFilter 0` turns it off), 925 left;
+  ~1.5 ms of Mesa time, pan within noise.
+- First-use textures: the opening cutscene makes ~60 new textures per 5 s (CREATE_BO 1.4 s per 5 s):
+  stutter as new areas come into view; asked Andy whether big CREATE_BOs can be cheaper.
+- Next: V3DM$GLThread (needs crossdev 1.15 / UnixLib 5.0.3.13 and the MWC module: asked Andy where
+  MWC comes from); NEON skinning; draw count (state sorting); texture preloading at level load.
+
 - **M0 toolchain**: image builds; clang++ wrapper; Meson cross file; idlib compiles. 
 - **M1 compiles**: engine + game + GL renderer compile and link for RISC OS (shim stubs OK).
 - **M2 first light on RoMac**: main menu in an 800x600 desktop window.

@@ -37,7 +37,9 @@ static uint64_t usec[S_COUNT];
 static unsigned wcalls[S_COUNT], wframes;  /* at the start of the 5 s window */
 static uint64_t wusec[S_COUNT];
 static int verbose;
-void riscos_gl_stats_osbyte_report(unsigned wf);                        /* openQ4$GLStats 2: log each texture and buffer creation */
+static unsigned long filtered;                 /* redundant glActiveTexture calls skipped (below) */
+void riscos_gl_stats_osbyte_report(unsigned wf);
+static void allocs_report(unsigned wf);                        /* openQ4$GLStats 2: log each texture and buffer creation */
 
 static void report(void)
 {
@@ -58,6 +60,14 @@ static int enabled(void)
     if (on) { t_start = now_us(); atexit(report); }
   }
   return on;
+}
+static void tile_alloc_unset(void);
+/* every swap (sdl3shim), stats or not */
+void riscos_gl_swapped(void)
+{
+  static unsigned swaps;
+  if (swaps < 10 && ++swaps == 10)
+    tile_alloc_unset();
 }
 void riscos_gl_stats_swap(uint64_t us)
 {
@@ -85,15 +95,37 @@ void riscos_gl_stats_swap(uint64_t us)
       wcalls[i] = calls[i]; wusec[i] = usec[i];
     }
     riscos_gl_stats_osbyte_report(wf);
+    if (filtered && wf) { fprintf(stderr, " ActiveTexture-filtered %.1f", (double)filtered / wf); filtered = 0; }
+    allocs_report(wf);
     wframes = frames;
     fputc('\n', stderr);
   }
 }
 int riscos_gl_stats_on(void) { return enabled(); }
+/* static vertex-cache blocks (each a new VBO, so a new GPU buffer on a Pi), tallied by caller
+   and printed with the 5 s line; openQ4$GLStats 2 also logs each one every 300th frame */
+static struct { void *from; int index; unsigned n; unsigned long bytes; } allocs[32];
 void riscos_gl_stats_alloc(int size, int index, void *from)
 {
-  if (enabled() && verbose && frames % 300 == 0)
+  if (!enabled())
+    return;
+  for (int i = 0; i < 32; i++)
+    if (allocs[i].n == 0 || (allocs[i].from == from && allocs[i].index == index)) {
+      allocs[i].from = from; allocs[i].index = index; allocs[i].n++; allocs[i].bytes += size;
+      break;
+    }
+  if (verbose && frames % 300 == 0)
     fprintf(stderr, "openQ4: frame %u vertex cache alloc %d bytes%s from %p\n", frames, size, index ? " (index)" : "", from);
+}
+static void allocs_report(unsigned wf)
+{
+  if (!allocs[0].n || !wf)
+    return;
+  fprintf(stderr, "\nopenQ4: static vertex-cache blocks per frame by caller:");
+  for (int i = 0; i < 32 && allocs[i].n; i++)
+    fprintf(stderr, " %p%s %.1f/%.0fKB", allocs[i].from, allocs[i].index ? "(i)" : "",
+            (double)allocs[i].n / wf, allocs[i].bytes / 1024.0 / wf);
+  memset(allocs, 0, sizeof allocs);
 }
 /* openQ4$GLStats 2: every 300th frame, each framebuffer copy (idImage::CopyFramebuffer/Depthbuffer) */
 void riscos_gl_stats_copy(const char *kind, const char *name, int x, int y, int w, int h, void *from)
@@ -192,8 +224,73 @@ static int is(const char *n, const char *base)
   size_t l = strlen(base);
   return strncmp(n, base, l) == 0 && (!n[l] || !strcmp(n + l, "ARB") || !strcmp(n + l, "EXT"));
 }
+/* Redundant active texture unit changes filtered out (openQ4$GLFilter 0: not). The renderer has two
+   trackers (GL_SelectTexture and idGLStateCache) that don't see each other's changes, and on a Pi 4
+   about 1,500 glActiveTexture calls a frame (three a draw, 1.7 us each in Mesa) mostly asked for the
+   unit already active. Only glActiveTexture and glPopAttrib change it, so the last one asked for is
+   remembered and forgotten at glPopAttrib (likewise the client unit and glPopClientAttrib), and when
+   the entry points are looked up again (a new context). */
+static int filter = -1;
+static unsigned active_unit, client_unit;     /* 0: not known */
+static void (*r_ActiveTexture)(unsigned);
+static void h_ActiveTexture(unsigned u)
+{
+  if (u == active_unit) { filtered++; return; }
+  active_unit = u;
+  r_ActiveTexture(u);
+}
+static void (*r_ClientActiveTexture)(unsigned);
+static void h_ClientActiveTexture(unsigned u)
+{
+  if (u == client_unit) { filtered++; return; }
+  client_unit = u;
+  r_ClientActiveTexture(u);
+}
+void __real_glPopAttrib(void);
+void __wrap_glPopAttrib(void) { active_unit = 0; __real_glPopAttrib(); }
+void __real_glPopClientAttrib(void);
+void __wrap_glPopClientAttrib(void) { client_unit = 0; __real_glPopClientAttrib(); }
+static int is(const char *n, const char *base);
+
+/* On a Pi 4, Mesa's binner memory (tile_alloc) capped at 512 KB, Mesa's own figure, rather than
+   riscos-mesa's 4 MB: its size follows each frame's draw count, so in a busy view every frame asked for
+   a new size, and so a new GPU buffer (10-28 ms each in V3DRender): 7-13 fps there, 15-19 with this.
+   Mesa reads V3DM$TileAlloc once, at its first frame, so it's set before anything is drawn and removed
+   after 10 frames, leaving other programs (0 A.D. needs the 4 MB) as they were. Set by hand, it's left. */
+static int tile_alloc_set;
+static void set_var(const char *name, const char *value)
+{
+  _kernel_swi_regs r;
+  r.r[0] = (int)name; r.r[1] = (int)value; r.r[2] = value ? (int)strlen(value) : -1; r.r[3] = 0; r.r[4] = 0;
+  _kernel_swi(0x24 /* OS_SetVarVal */, &r, &r);
+}
+static void tile_alloc_unset(void) { if (tile_alloc_set) { tile_alloc_set = 0; set_var("V3DM$TileAlloc", NULL); } }
+static void tile_alloc_begin(void)
+{
+  static int done;
+  const char *m = getenv("openQ4$Machine");
+  if (done)
+    return;
+  done = 1;
+  if (m && !strcmp(m, "pi") && !getenv("V3DM$TileAlloc")) {
+    set_var("V3DM$TileAlloc", "512");
+    tile_alloc_set = 1;
+    atexit(tile_alloc_unset);
+  }
+}
+
 void *riscos_gl_hook(const char *n, void *real)
 {
+  tile_alloc_begin();
+  if (filter < 0) {
+    const char *v = getenv("openQ4$GLFilter");
+    filter = !(v && v[0] == '0');
+  }
+  active_unit = client_unit = 0;
+  if (real && n && filter) {
+    if (is(n, "glActiveTexture")) { r_ActiveTexture = (void (*)(unsigned))real; return (void *)h_ActiveTexture; }
+    if (is(n, "glClientActiveTexture")) { r_ClientActiveTexture = (void (*)(unsigned))real; return (void *)h_ClientActiveTexture; }
+  }
   if (!real || !n || !enabled())
     return real;
 #define H(base, var, hook) if (is(n, base)) { var = (void *)real; return (void *)hook; }

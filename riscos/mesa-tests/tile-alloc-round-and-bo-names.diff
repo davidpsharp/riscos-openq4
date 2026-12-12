@@ -1,0 +1,100 @@
+diff --git a/v3d/libdrm/include/drm_riscos.h b/v3d/libdrm/include/drm_riscos.h
+index 812e0d1..ee66727 100644
+--- a/v3d/libdrm/include/drm_riscos.h
++++ b/v3d/libdrm/include/drm_riscos.h
+@@ -128,6 +128,7 @@ int drm_riscos_memory_present(const void *p, size_t n, uintptr_t *missing);
+ /* For V3DM$Stats: Mesa gave a buffer of size bytes from its cache
+    (from_cache 1) or made a new one */
+ void drm_riscos_note_bo(int from_cache, uint32_t size);
++void drm_riscos_note_new_bo(const char *name, uint32_t size);
+ 
+ /* the GPU's DRM driver name ("v3d"), if RISC3D's choice of driver is a
+    DRM device; NULL: none */
+diff --git a/v3d/libdrm/src/drm_riscos.c b/v3d/libdrm/src/drm_riscos.c
+index 6cd6b52..eb1d9e7 100644
+--- a/v3d/libdrm/src/drm_riscos.c
++++ b/v3d/libdrm/src/drm_riscos.c
+@@ -491,8 +491,28 @@ void drm_riscos_note_bo(int from_cache, uint32_t size)
+     }
+ }
+ 
++/* (instrumented build) new BOs by Mesa's name for them and size */
++static struct { const char *name; uint32_t size; unsigned n; } newbo[24];
++void drm_riscos_note_new_bo(const char *name, uint32_t size)
++{
++    unsigned i;
++    for (i = 0; i < 24; i++)
++        if (!newbo[i].n || (newbo[i].name == name && newbo[i].size == size)) {
++            newbo[i].name = name; newbo[i].size = size; newbo[i].n++;
++            return;
++        }
++}
++
+ static void stats_bos(void)
+ {
++    if (newbo[0].n) {
++        unsigned i;
++        fprintf(stderr, "V3DM$Stats: new buffers by name:");
++        for (i = 0; i < 24 && newbo[i].n; i++)
++            fprintf(stderr, " %s %u KB x%u;", newbo[i].name ? newbo[i].name : "?", newbo[i].size / 1024, newbo[i].n);
++        fputc('\n', stderr);
++        memset(newbo, 0, sizeof newbo);
++    }
+     if (!bo_cached && !bo_new)
+         return;
+     fprintf(stderr, "V3DM$Stats: buffers: %u from Mesa's cache (%u KB), %u made new (%u KB)\n",
+diff --git a/v3d/patches/mesa-26.1.6-riscos-v3d.patch b/v3d/patches/mesa-26.1.6-riscos-v3d.patch
+index 86db33f..1927d8b 100644
+--- a/v3d/patches/mesa-26.1.6-riscos-v3d.patch
++++ b/v3d/patches/mesa-26.1.6-riscos-v3d.patch
+@@ -209,12 +209,14 @@ diff -ruN a/src/gallium/drivers/v3d/v3d_bufmgr.c b/src/gallium/drivers/v3d/v3d_b
+          if (!list_is_empty(&cache->size_list[page_index])) {
+                  bo = list_first_entry(&cache->size_list[page_index],
+                                        struct v3d_bo, size_list);
+-@@ -128,6 +197,9 @@
++@@ -128,6 +197,11 @@
+          size = align(size, 4096);
+  
+          bo = v3d_bo_from_cache(screen, size, name);
+ +#ifdef __riscos__
+ +        drm_riscos_note_bo(bo != NULL, bo ? bo->size : size);
+++        if (!bo)
+++                drm_riscos_note_new_bo(name, size);
+ +#endif
+          if (bo) {
+                  if (dump_stats) {
+@@ -1734,7 +1736,7 @@ diff -ruN a/src/broadcom/common/v3d_util.c b/src/broadcom/common/v3d_util.c
+  #include "v3d_util.h"
+  #include "v3d_limits.h"
+  #include "util/macros.h"
+-@@ -305,7 +306,28 @@
++@@ -305,7 +306,47 @@
+      * changed it needs to be adjusted.
+      */
+     STATIC_ASSERT(V3D_TILE_ALLOC_INITIAL_BLOCK_SIZE == 128);
+@@ -1761,6 +1763,25 @@ diff -ruN a/src/broadcom/common/v3d_util.c b/src/broadcom/common/v3d_util.c
+     alloc_size += MIN2((tiles_size * draws) / 2, 512 * 1024);
+ +#endif
+     alloc_size = align(alloc_size, page_size);
+++#ifdef __riscos__
+++   /* riscos-mesa: a power of two, so that Mesa's BO cache has one. The size
+++    * follows the draw count, so in a busy view each frame asked for a new
+++    * size, and so a new BO each frame (Quake 4 on a Pi 4: 1-4 MB, 10-28 ms
+++    * each in V3DRender's CREATE_BO). V3DM$TileRound 0: as before. */
+++   {
+++      static int round = -1;
+++      if (round < 0) {
+++         const char *v = getenv("V3DM$TileRound");
+++         round = !(v && v[0] == '0');
+++      }
+++      if (round) {
+++         uint32_t r = page_size;
+++         while (r < alloc_size)
+++            r <<= 1;
+++         alloc_size = r;
+++      }
+++   }
+++#endif
+  
+     *tile_alloc_size = alloc_size;
+ diff -ruN a/src/util/disk_cache.c b/src/util/disk_cache.c
