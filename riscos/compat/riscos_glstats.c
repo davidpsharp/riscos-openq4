@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <time.h>
+#include <kernel.h>
 
 extern int riscos_clock_gettime(clockid_t clk, struct timespec *ts);
 static int on = -1;
@@ -64,6 +65,14 @@ void riscos_gl_stats_swap(uint64_t us)
   if (!enabled())
     return;
   frames++; calls[S_Swap]++; usec[S_Swap] += us;
+  {
+    /* the swap count in openQ4$Swaps, to compare with V3DRender's presents over the same time */
+    char n[16];
+    _kernel_swi_regs r;
+    snprintf(n, sizeof n, "%u", frames);
+    r.r[0] = (int)"openQ4$Swaps"; r.r[1] = (int)n; r.r[2] = strlen(n); r.r[3] = 0; r.r[4] = 0;
+    _kernel_swi(0x24 /* OS_SetVarVal */, &r, &r);
+  }
   uint64_t t = now_us();
   if (t - last >= 5000000u) {         /* a running count, to compare with V3DRender's presents */
     last = t;

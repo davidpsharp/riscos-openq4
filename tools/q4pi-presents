@@ -1,0 +1,16 @@
+#!/bin/sh
+# RISC OS port, copyright David Sharp 2026
+# Frames shown on a Pi: runs q4pi-sweep, and 4 s into the pan counts V3DRender presents and the
+# game's swaps (openQ4$Swaps, with openQ4$GLStats set) over 20 s. Arguments go to q4pi-sweep.
+
+top=$(cd "$(dirname "$0")/.." && pwd); cd "$top"
+rm -f build/pi-logs/stdout
+tools/q4pi-sweep "$@" >/dev/null 2>&1 & p=$!; s=0
+while kill -0 $p 2>/dev/null; do sleep 3; L=build/pi-logs/stdout
+  if [ $s = 0 ] && grep -aq "benchmarkViewSweep: start" $L 2>/dev/null; then sleep 4; tools/rr cmd 'V3DRender requests zero' >/dev/null 2>&1; tools/rr cmd 'Show openQ4$Swaps' > build/prof/sw0.txt 2>&1; sleep 20; tools/rr cmd 'V3DRender requests' > build/prof/req.txt 2>&1; tools/rr cmd 'Show openQ4$Swaps' > build/prof/sw1.txt 2>&1; s=1; fi
+done; wait
+tools/q4frames build/pi-logs/stdout.sweep 100000
+awk '/GPU busy/ {split($0,a," of "); split(a[2],b," "); ms=b[1]} /PRESENT/ {printf "shown: %.1f fps (%d presents in %.1f s)\n", $2*1000/ms, $2, ms/1000} /CREATE_BO/ {print "  " $0}' build/prof/req.txt
+grep -i "refused" build/pi-logs/stderr | head -2
+a=$(grep -o "[0-9]*$" build/prof/sw0.txt | tail -1); b=$(grep -o "[0-9]*$" build/prof/sw1.txt | tail -1)
+[ -n "$a" ] && [ -n "$b" ] && echo "swaps in the same window: $((b - a))"
