@@ -121,7 +121,20 @@ fell in the intro cutscene, at a point that depended on the build's speed. It no
   check SDL's surface attributes / damage); fewer new buffers a frame (Mesa's uploader); NEON
   skinning; `*V3DRender pool 256 reserve 128` helped plato (4 GB), hurt socrates (2 GB).
 
-## Milestones
+### Later on 2026-12-12 (post-process, effects, what's left)
+- Heat haze/glass screen copies broke Mesa's overlapped frames (KB lesson 2026-12-12): Pi cfg
+  `r_skipPostProcess 1`. Plato pan: ~21.5 fps over the whole pan, every swap presented.
+- No gain (measured): V3DRender pool 256/128 (4 alternating runs), r_useFastSkinning,
+  r_gpuSkinning, r_hdrSceneTarget with post-process on, bse_scale 0.5/0. Effects cost 15-28%
+  (bse_render 0 / bse_enabled 0), not shippable.
+- Slow stretch: Air Defense wreck, yaw ~80-155 in q4bench, 100-200 ms frames, game logic too; as
+  slow on a second turn (q4bench2.cfg), so not first-use compiles. Not pinned down yet.
+- Where time goes (whole pan, ~46 ms): game 11, front end 7, backend 21 (swap ~9 of it: mostly
+  CREATE_BO, ~10 a second at 10-17 ms each, inside Mesa/V3DRender: why so many is for riscos-mesa),
+  draws ~10 ms (~20 us a draw). Profile: V3DRender calls ~27%, Mesa ~16%, CPU skinning ~7%.
+- Next: find what makes ~10 new BOs a second (Mesa-side instrumentation); the slow view; NEON
+  skinning (idSIMD_Generic::TransformVertsNew); fewer draws (state sorting).
+
 - **M0 toolchain**: image builds; clang++ wrapper; Meson cross file; idlib compiles. 
 - **M1 compiles**: engine + game + GL renderer compile and link for RISC OS (shim stubs OK).
 - **M2 first light on RoMac**: main menu in an 800x600 desktop window.
