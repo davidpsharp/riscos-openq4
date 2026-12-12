@@ -3026,7 +3026,7 @@ if is_riscos
   # UnixLib has no stack protector and the loader no RELRO or PIE.
   # RISC OS port: std::thread::hardware_concurrency reports 1 (riscos_runtime.c): one core, and
   # UnixLib's own answer made openQ4 start dozens of worker threads.
-  engine_link_args += ['-rdynamic', '-Wl,-rpath-link=/opt/riscos-crossdev/toolchain/env/arm-riscos-gnueabihf/lib/mixed-stubs', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj']
+  engine_link_args += ['-rdynamic', '-Wl,-rpath-link=/opt/riscos-crossdev/toolchain/env/arm-riscos-gnueabihf/lib/mixed-stubs', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=glReadPixels,--wrap=glCopyTexSubImage2D,--wrap=glCopyTexImage2D,--wrap=glFinish,--wrap=glFlush,--wrap=glDrawElements,--wrap=glDrawArrays,--wrap=glTexImage2D,--wrap=glTexSubImage2D,--wrap=glClear', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj']
 elif host_system == 'linux' or host_system == 'android'
   linux_compile_hardening_args = []
   foreach hardening_arg : ['-fstack-protector-strong', '-D_FORTIFY_SOURCE=2']
@@ -4005,6 +4005,7 @@ if build_engine and is_riscos
     engine_client_binary_name,
     meson.project_source_root() / '../riscos/compat/aeabi.c',
     meson.project_source_root() / '../riscos/compat/riscos_runtime.c',
+    meson.project_source_root() / '../riscos/compat/riscos_glstats.c',
     link_whole: [riscos_client_library, game_module_target],
     link_with: client_link_with,
     dependencies: client_deps,
@@ -4045,11 +4046,15 @@ if host_system == 'windows' and host_cpu_family == 'x86_64'
   endif
 endif
 
-install_data(
-  'assets/icons/quake4.ico',
-  install_dir: install_root_dir,
-  rename: 'openQ4.ico',
-)
+# RISC OS port: the icon isn't in every checkout (not in the imported assets), and only an
+# install needs it.
+if fs_mod.is_file('assets/icons/quake4.ico')
+  install_data(
+    'assets/icons/quake4.ico',
+    install_dir: install_root_dir,
+    rename: 'openQ4.ico',
+  )
+endif
 
 install_data('LICENSE', 'LICENSING.md', 'CONTRIBUTORS.md', install_dir: install_root_dir)
 install_data('LICENSES/QUAKE-4-SDK-EULA.rtf',

@@ -630,6 +630,16 @@ void idUploadManager::BeginFrame( int frameCount ) {
 		idVertexCache::InvalidateBufferBindings();
 		idVertexCache::BindArrayBuffer( frame.vbo );
 		const bool clean = R_RendererUpload_StorageErrorsClear();
+#ifdef __riscos__
+		// RISC OS port: orphaning makes Mesa's V3D driver allocate a new buffer object, whose pages
+		// V3DRender claims from RISC OS at about 4 ms each time: an 8 MB buffer every frame. The slot
+		// was last used frameBufferCount frames ago, long since drawn, so write into it as it is.
+		// openQ4$UploadOrphan set orphans as upstream does.
+		static const bool riscosOrphan = getenv( "openQ4$UploadOrphan" ) != NULL;
+		if ( clean && !riscosOrphan ) {
+			storageReady = R_RendererUpload_BoundStorageMatches(stats.ringSizeBytes);
+		} else
+#endif
 		if (clean) {
 			glBufferDataARB( GL_ARRAY_BUFFER_ARB, (GLsizeiptrARB)stats.ringSizeBytes, NULL, GL_STREAM_DRAW_ARB );
 			storageReady = R_RendererUpload_BoundStorageMatches(stats.ringSizeBytes);

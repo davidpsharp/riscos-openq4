@@ -4,6 +4,7 @@
    Windows, GL contexts, renderers, textures and surfaces are SDL 2's pointers. Display IDs
    are SDL 2 display indices + 1. Joysticks, gamepads, sensors, processes, audio streams and
    Vulkan report "none"/fail. Memory the shim hands out is malloc'd, and SDL_free is free. */
+#include <time.h>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #include <SDL3/SDL_openq4_native_fence.h>
@@ -496,10 +497,24 @@ SDL_GLContext SDL_GL_CreateContext(SDL_Window *w)
 }
 bool SDL_GL_MakeCurrent(SDL_Window *w, SDL_GLContext c) { return s2_gl_make_current(W2(w), (void *)c) == 0; }
 bool SDL_GL_DestroyContext(SDL_GLContext c) { s2_gl_delete_context((void *)c); return true; }
-bool SDL_GL_SwapWindow(SDL_Window *w) { s2_gl_swap(W2(w)); return true; }
+extern int riscos_gl_stats_on(void);
+extern void riscos_gl_stats_swap(unsigned long long us);
+extern int riscos_clock_gettime(clockid_t clk, struct timespec *ts);
+/* GL call statistics (riscos/compat/riscos_glstats.c, openQ4$GLStats): frames and swap time */
+bool SDL_GL_SwapWindow(SDL_Window *w)
+{
+  if (!riscos_gl_stats_on()) { s2_gl_swap(W2(w)); return true; }
+  struct timespec a, b;
+  riscos_clock_gettime(CLOCK_MONOTONIC, &a);
+  s2_gl_swap(W2(w));
+  riscos_clock_gettime(CLOCK_MONOTONIC, &b);
+  riscos_gl_stats_swap((unsigned long long)(b.tv_sec - a.tv_sec) * 1000000u + (b.tv_nsec - a.tv_nsec) / 1000);
+  return true;
+}
 bool SDL_GL_SetSwapInterval(int i) { return s2_gl_set_swap_interval(i) == 0; }
 bool SDL_GL_GetSwapInterval(int *i) { if (i) *i = s2_gl_get_swap_interval(); return true; }
-SDL_FunctionPointer SDL_GL_GetProcAddress(const char *n) { return (SDL_FunctionPointer)s2_gl_get_proc(n); }
+extern void *riscos_gl_hook(const char *name, void *real);
+SDL_FunctionPointer SDL_GL_GetProcAddress(const char *n) { return (SDL_FunctionPointer)riscos_gl_hook(n, (void *)s2_gl_get_proc(n)); }
 SDL_Window *SDL_GL_GetCurrentWindow(void) { return (SDL_Window *)s2_gl_current_window(); }
 SDL_GLContext SDL_GL_GetCurrentContext(void) { return (SDL_GLContext)s2_gl_current_context(); }
 bool SDL_GL_ExtensionSupported(const char *e)

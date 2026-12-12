@@ -1682,7 +1682,15 @@ static bool R_BindTextureToUnit( int texUnit, GLenum target, GLuint texture ) {
 	}
 
 	// Experimental loaders can expose entry points absent from this context.
-	if ( GLCapabilityProbe_HasExtension( "GL_EXT_direct_state_access" ) && glBindMultiTextureEXT != NULL ) {
+	// RISC OS port: this runs for every texture bind, and the probe compares the name with every
+	// extension in turn (2-3% of a Pi 4's frame when it's absent): ask once per video restart.
+	static int dsaGeneration = -1;
+	static bool dsaAvailable = false;
+	if ( dsaGeneration != tr.videoRestartCount ) {
+		dsaGeneration = tr.videoRestartCount;
+		dsaAvailable = GLCapabilityProbe_HasExtension( "GL_EXT_direct_state_access" );
+	}
+	if ( dsaAvailable && glBindMultiTextureEXT != NULL ) {
 		glBindMultiTextureEXT( GL_TEXTURE0_ARB + texUnit, target, texture );
 		return true;
 	}

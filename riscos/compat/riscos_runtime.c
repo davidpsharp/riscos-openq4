@@ -1,6 +1,7 @@
 /* RISC OS port, copyright David Sharp 2026 */
 #define _GNU_SOURCE /* CLOCK_MONOTONIC under -std=c11 */
 #include <stdio.h>
+#include <dlfcn.h>
 #include <stdlib.h>
 /* UnixLib settings and a fine clock for openQ4 (after riscos-doom3's main.cpp/posix_main.cpp). */
 #include <time.h>
@@ -275,6 +276,9 @@ typedef unsigned int GLenum_;
    unless openQ4$GLExt is "all": with Mesa V3D's full list (232) on a Pi 4 every texture drew
    white (some newer path openQ4 takes when it sees them; not yet narrowed down). */
 static const char riscos_romac_extensions[] =
+  /* Not RoMac's, added for the Pi: unsynchronized buffer maps for the vertex upload ring, instead
+     of glBufferSubData into a buffer that queued draws still use (a GPU job flush, often a wait). */
+  "GL_ARB_map_buffer_range "
   "GL_APPLE_aux_depth_stencil GL_APPLE_client_storage GL_APPLE_float_pixels GL_APPLE_rgb_422 "
   "GL_APPLE_row_bytes GL_APPLE_specular_vector GL_APPLE_transform_hint GL_APPLE_ycbcr_422 "
   "GL_ARB_depth_buffer_float GL_ARB_depth_clamp GL_ARB_depth_texture GL_ARB_draw_buffers "
@@ -481,10 +485,10 @@ void *__wrap__Znaj(size_t size)
 
 /* Profiling (after riscos-flycast's rocheck.cpp): with openQ4$Profile set to a file name, sample
    the interrupted PC and R12 at each of UnixLib's scheduler callbacks (about 30 a second) into a
-   ring of the last 4096 samples, written at exit as little-endian (R12, PC) word pairs (R12 names the SWI
+   ring of the last 2048 samples (about 68 s), written at exit as little-endian (R12, PC) word pairs (R12 names the SWI
    when PC is in UnixLib's swi_call). The stub
    goes in front of UnixLib's CallBack handler and passes on to it. */
-#define RISCOS_PROF_PAIRS 4096
+#define RISCOS_PROF_PAIRS 2048
 struct riscos_prof_block { unsigned old_handler, old_r12, buffer, ring, count, mask; };
 static struct riscos_prof_block riscos_prof;
 static unsigned riscos_prof_ring[RISCOS_PROF_PAIRS * 2];
@@ -535,6 +539,31 @@ static void riscos_prof_stop(void)
     for (unsigned k = count - n; k != count; k++)
       fwrite(&riscos_prof_ring[(k & (RISCOS_PROF_PAIRS - 1)) * 2], 8, 1, f);
     fclose(f);
+  }
+  /* Samples outside the program (Mesa and the other shared libraries of a mixed program): name
+     each one's library, offset and nearest exported symbol, in <file>x (one line per sample). */
+  {
+    extern char __executable_start[], etext[];
+    size_t len = strlen(riscos_prof_path);
+    char *xpath = malloc(len + 2);
+    FILE *x = xpath ? (memcpy(xpath, riscos_prof_path, len), xpath[len] = 'x', xpath[len + 1] = 0,
+                       fopen(xpath, "w")) : NULL;
+    if (x) {
+      for (unsigned k = count - n; k != count; k++) {
+        unsigned pc = riscos_prof_ring[(k & (RISCOS_PROF_PAIRS - 1)) * 2 + 1];
+        Dl_info info;
+        if (pc >= (unsigned)__executable_start && pc < (unsigned)etext)
+          continue;
+        if (dladdr((void *)pc, &info) && info.dli_fname)
+          fprintf(x, "%08X %s +%X %s +%X\n", pc, info.dli_fname, pc - (unsigned)info.dli_fbase,
+                  info.dli_sname ? info.dli_sname : "?",
+                  info.dli_saddr ? pc - (unsigned)info.dli_saddr : 0);
+        else
+          fprintf(x, "%08X ?\n", pc);
+      }
+      fclose(x);
+    }
+    free(xpath);
   }
   fprintf(stderr, "openQ4: %u profile samples (of %u) written to %s\n", n, count, riscos_prof_path);
   riscos_prof_path = NULL;
