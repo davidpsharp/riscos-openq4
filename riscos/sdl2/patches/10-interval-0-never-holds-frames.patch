@@ -1,0 +1,16 @@
+--- a/src/video/riscos/SDL_riscosopengl.c	2026-12-12 04:55:13
++++ b/src/video/riscos/SDL_riscosopengl.c	2026-12-12 04:55:13
+@@ -572,7 +572,12 @@
+        A held frame is shown as the surface is when the event loop gets to
+        it, so a program that pumps events after starting to draw its next
+        frame can have that partly drawn frame shown until it swaps. */
+-    if (SDL_ThreadID() == vdata->main_thread && eglSwapWouldWaitRISCOS(gl_dpy, data->egl_surface)) {
++    /* openQ4 port: with the program's swap interval 0, never hold a frame. A held frame is
++       replaced by the next swap unless the event loop shows it first, and in a game that pumps
++       events once a frame about two in three frames were never shown (Quake 4 on a Pi 4: ~21
++       swaps a second, ~6 presents). EGL's own interval 1 still times overlay switches. */
++    if (vdata->gl_swap_interval > 0 &&
++        SDL_ThreadID() == vdata->main_thread && eglSwapWouldWaitRISCOS(gl_dpy, data->egl_surface)) {
+         for (tries = 0; vdata->gl_swap_interval > 0 && tries < 3; tries++) {
+             if (!RISCOS_WimpDelay(_this, 10))
+                 break;

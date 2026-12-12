@@ -52,7 +52,18 @@ static int enabled(void)
   }
   return on;
 }
-void riscos_gl_stats_swap(uint64_t us) { if (enabled()) { frames++; calls[S_Swap]++; usec[S_Swap] += us; } }
+void riscos_gl_stats_swap(uint64_t us)
+{
+  static uint64_t last;
+  if (!enabled())
+    return;
+  frames++; calls[S_Swap]++; usec[S_Swap] += us;
+  uint64_t t = now_us();
+  if (t - last >= 5000000u) {         /* a running count, to compare with V3DRender's presents */
+    last = t;
+    fprintf(stderr, "openQ4: %u swaps at %.1f s\n", frames, (t - t_start) / 1e6);
+  }
+}
 int riscos_gl_stats_on(void) { return enabled(); }
 
 #define TIMED(k, call) do { if (!enabled()) { call; } else { uint64_t t0 = now_us(); call; usec[k] += now_us() - t0; calls[k]++; } } while (0)
