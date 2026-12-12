@@ -7,9 +7,10 @@ engine and game code for the retail game, ported to RISC OS 5. Ported by David S
 Home page: https://davidsharp.com/riscos/openq4
 Contact (questions, bug reports): https://davidsharp.com/contact/
 
-Version 0.1.1, a test release. It plays the single-player game: on RoMac at about
-30 frames a second, and on a Raspberry Pi 4 at about 11-12 in game (smaller textures and no
-shadows there, chosen by itself). A map takes about 80 seconds to load on a Pi 4.
+Version 0.1.2, a test release. It plays the single-player game: on RoMac at about
+40 frames a second, and on a Raspberry Pi 4 at about 13-15 frames a second shown (smaller
+textures and no shadows there, chosen by itself). A map takes 1-2 minutes to load on a Pi 4,
+longer the first time (it makes its caches).
 
 On a Pi 4 the smaller textures and no shadows come from !openQ4.baseoq4.openq4_riscos_pi,
 which is applied after your saved settings each time it starts, so changing those in the game's
