@@ -1593,6 +1593,20 @@ static bool R_CheckPortableExtensions( bool legacyPolicy, char *error, int error
 		( glConfig.backendCaps.profile == RENDERER_CONTEXT_PROFILE_ES ) &&
 		glConfig.glVersion >= 3.0f &&
 		textureCompressionEntryPointsAvailable;
+#if defined( __riscos__ )
+	// RISC OS port: a Pi 4's V3D samples ETC2/EAC natively, and Mesa takes them in desktop GL
+	// (GL_ARB_ES3_compatibility); its S3TC is decompressed in software, so it's left unused there
+	// (S3TC would also keep image_useETC2 from choosing ETC2). openQ4$ETC2 0: neither change.
+	{
+		const char *env = getenv( "openQ4$Machine" );
+		const bool onPi = env != NULL && idStr::Cmp( env, "pi" ) == 0;
+		env = getenv( "openQ4$ETC2" );
+		if ( onPi && !( env != NULL && env[0] == '0' ) && textureCompressionEntryPointsAvailable ) {
+			glConfig.etc2TextureCompressionAvailable = true;
+			glConfig.textureCompressionAvailable = false;
+		}
+	}
+#endif
 	if ( glConfig.etc2TextureCompressionAvailable ) {
 		common->Printf( "...using ETC2/EAC texture compression (core in ES 3.0)\n" );
 	} else {

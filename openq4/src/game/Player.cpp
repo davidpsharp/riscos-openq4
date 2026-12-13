@@ -531,6 +531,11 @@ nextWeaponCombo_t weaponComboChart[12] = {
 #include "QuickChat.inl"
 #include "gamesys/RetainedStatusBar.inl"
 
+#if defined( __riscos__ )
+// RISC OS port: stops openQ4$Profile's sampling when benchmarkViewSweep ends (riscos_runtime.c)
+extern "C" void riscos_prof_freeze( void );
+#endif
+
 const idVec4 marineHitscanTint( 0.69f, 1.0f, 0.4f, 1.0f );
 const idVec4 stroggHitscanTint( 1.0f, 0.5f, 0.0f, 1.0f );
 const idVec4 defaultHitscanTint( 0.4f, 1.0f, 0.4f, 1.0f );
@@ -10087,6 +10092,9 @@ bool idPlayer::UpdateBenchmarkViewSweep( void ) {
 		viewSweepActive = false;
 		// Report the arc that was actually walked so an automated capture can
 		// prove the camera really panned instead of trusting the request.
+#if defined( __riscos__ )
+		riscos_prof_freeze(); // RISC OS port: openQ4$Profile keeps the pan, not the shutdown
+#endif
 		gameLocal.Printf( "benchmarkViewSweep: complete, %.1f degrees over %d ms, yaw %.1f -> %.1f\n", 
 			viewSweepDegrees, viewSweepDurationMS, idMath::AngleNormalize180( viewSweepStartYaw ),
 			idMath::AngleNormalize180( viewSweepStartYaw + viewSweepDegrees ) );

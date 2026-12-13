@@ -45,6 +45,9 @@ If "<openQ4$Machine>" = "" Then Set openQ4$Machine pi
 | There the GPU path is faster without the Apple GL 2.1 corridor (no VBOs): openQ4$GLCorridor 0.
 If "<openQ4$GLCorridor>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$GLCorridor 1
 If "<openQ4$GLCorridor>" = "" Then Set openQ4$GLCorridor 0
+| On a Pi, EGL's swap interval 0 through the overlay: with 1, every swap waited for the next vsync
+| (8 ms a frame on average; 26 -> 34 fps). "Set openQ4$EGLInterval 1" first keeps EGL's default.
+If "<openQ4$EGLInterval>" = "" Then If "<openQ4$Machine>" = "pi" Then Set openQ4$EGLInterval 0
 If "<openQ4$HeapMax>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$HeapMax 1024
 If "<openQ4$HeapMax>" = "" Then Set openQ4$HeapMax 768
 | The heap is a dynamic area and Mesa is in SOManager's, so the slot only holds the program (an

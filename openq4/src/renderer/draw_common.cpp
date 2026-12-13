@@ -10316,6 +10316,9 @@ alpha-tested surfaces in the view, so OpenGL and Vulkan mirrors disagreed.
 =====================
 */
 void RB_STD_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs ) {
+#if defined( __riscos__ )
+	riscos_gl_pass = ( riscos_gl_pass & ~7 ) | 1; // RISC OS port: draws by pass in openQ4$GLStats
+#endif
 	// if we are just doing 2D rendering, no need to fill the depth buffer
 	if ( !backEnd.viewDef->viewEntitys ) {
 		return;
@@ -13204,6 +13207,9 @@ static bool RB_LightGridUseDepthTextureCompare( void );
 static bool rbLightGridInlineSubmittedThisView = false;
 
 int RB_STD_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs, rbShaderPassSurfFilter_t filter = NULL ) {
+#if defined( __riscos__ )
+	riscos_gl_pass = ( riscos_gl_pass & ~7 ) | 3; // RISC OS port: draws by pass in openQ4$GLStats
+#endif
 	int				i;
 
 	if ( drawSurfs == NULL || numDrawSurfs <= 0 ) {
@@ -14064,6 +14070,9 @@ RB_STD_FogAllLights
 ==================
 */
 void RB_STD_FogAllLights( void ) {
+#if defined( __riscos__ )
+	riscos_gl_pass = ( riscos_gl_pass & ~7 ) | 4; // RISC OS port: draws by pass in openQ4$GLStats
+#endif
 	viewLight_t	*vLight;
 
 	if ( r_skipFogLights.GetBool() || r_showOverDraw.GetInteger() != 0 

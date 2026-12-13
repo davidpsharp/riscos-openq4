@@ -502,9 +502,26 @@ extern void riscos_gl_stats_swap(unsigned long long us);
 extern void riscos_gl_swapped(void);
 extern int riscos_clock_gettime(clockid_t clk, struct timespec *ts);
 /* GL call statistics (riscos/compat/riscos_glstats.c, openQ4$GLStats): frames and swap time */
+/* openQ4$EGLInterval set (!Run sets 0 on a Pi): EGL's swap interval, which SDL 2 sets to 1
+   through the Pi's overlay. With 1, each eglSwapBuffers waited for the next vsync even at 25 fps
+   (8 ms a frame on average). Applied every 64 swaps, as SDL sets it again on a new surface. */
+extern void *eglGetCurrentDisplay(void);
+extern unsigned eglSwapInterval(void *dpy, int interval);
+static void egl_interval(void)
+{
+  static int want = -2;
+  static unsigned n;
+  if (want == -2) {
+    const char *v = getenv("openQ4$EGLInterval");
+    want = v && *v ? atoi(v) : -1;
+  }
+  if (want >= 0 && (n++ & 63) == 0)
+    eglSwapInterval(eglGetCurrentDisplay(), want);
+}
 bool SDL_GL_SwapWindow(SDL_Window *w)
 {
   riscos_gl_swapped();
+  egl_interval();
   if (!riscos_gl_stats_on()) { s2_gl_swap(W2(w)); return true; }
   struct timespec a, b;
   riscos_clock_gettime(CLOCK_MONOTONIC, &a);

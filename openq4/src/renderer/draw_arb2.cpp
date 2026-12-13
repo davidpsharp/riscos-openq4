@@ -17405,6 +17405,9 @@ void RB_ARB2_StencilShadowPassForLight( const viewDef_t *viewDef, viewLight_t *v
 }
 
 void RB_ARB2_DrawInteractions( void ) {
+#if defined( __riscos__ )
+	riscos_gl_pass = ( riscos_gl_pass & ~7 ) | 2; // RISC OS port: draws by pass in openQ4$GLStats
+#endif
 	viewLight_t		*vLight;
 
 	if ( r_rendererSharedWorldInteraction.GetBool() ) {

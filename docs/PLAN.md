@@ -178,4 +178,30 @@ fell in the intro cutscene, at a point that depended on the build's speed. It no
   Test or strdup each value before the next call (KB lesson); riscos_runtime.c's GLHide had the same.
 - `openQ4$Profile` needs a writable path: plato has no RAM disc, and the "written" line still prints.
 - RoMac (generic code) on a loaded Mac (load 5-19): 0.1.4 35.2/38.0 fps, this build 36.1-37.0: no change.
-- Next: V3DM$GLThread (MWC module); draw count; texture preloading; a fresh profile with NEON.
+
+### 2026-12-13 afternoon (swap interval, ETC2, where the draws go)
+- **EGL's swap interval 0 on a Pi** (`openQ4$EGLInterval`, set by !Run on a Pi; the SDL3 shim
+  calls eglSwapInterval every 64 swaps, as SDL 2 sets 1 through the overlay). With 1, every
+  eglSwapBuffers waited for the next vsync even at 25 fps: SwapWindow 8-10 ms a frame. Pan on plato
+  25.8 -> 34.4 fps; every swap presented (600 presents / 20.5 s, 29.3 shown a second). Tearing not
+  checked by eye (screenshots show horizontal bands on the floor with interval 1 too).
+- **ETC2 textures on a Pi** (RenderSystem_init.cpp: ETC2 allowed and S3TC unused when openQ4$Machine
+  is pi, `openQ4$ETC2 0`: not; Pi cfg `image_useETC2 2`, diffuse and specular; bump stays RGBA8).
+  Mesa takes ETC2 in desktop GL (GL_ARB_ES3_compatibility) and V3D samples it natively. Plato:
+  textures 273 -> 94 MB, images loaded 60.5 -> 19.2 s, level 126 -> 83 s; first load (encoding) 196 s
+  against 254 s building the RGBA cache. Pan unchanged (34.8).
+- **No first-use texture stutter:** after the level load, no new texture or GPU buffer in the
+  cutscene or play (V3DM$Stats, openQ4$GLStats 2); yesterday's cutscene figure was the load's tail.
+  The engine loads every image at EndLevelLoad (decl_show 1: none loaded later).
+- **Draws** (openQ4$GLStats: views and draws by pass): 3 views a frame (the main view and two 2D
+  ones of 11 draws); no subviews. Main view: lights (interactions) 150-460, shader passes 95-325,
+  depth fill 52-132. Mesa (V3DM$CallTime): ~15.5 ms a frame, glDrawElements 20 us x ~430 = 8.8 ms,
+  the rest thousands of 1-1.6 us state calls (texture binds, client arrays, pointers).
+- **The profile overstates SWIs:** samples are taken at UnixLib's callbacks, which come as SWIs
+  return, so frequently called SWIs collect samples: V3DRender ~37%, OS_Byte 7% in the profile,
+  against ~4% (V3DM$Stats) and 0.02 ms a frame (GLStats). Use it for code outside SWIs only.
+  openQ4$Profile now stops sampling when benchmarkViewSweep ends (the ring kept the shutdown).
+- GPU: render jobs ~25-50% busy in the pan; the CPU waits for it ~1.5 ms a frame.
+- socrates (2 GB): pan 35.4 and 36.4 fps, nothing refused; first load 177 s (encoding), then 82 s.
+- Next: fewer state calls per draw (redundant binds/pointers, as the glActiveTexture filter);
+  ETC2/EAC for bump maps (needs the shader to rebuild Z); higher texture limits now there's memory.

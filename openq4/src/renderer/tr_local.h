@@ -870,6 +870,11 @@ typedef struct {
 	textureType_t	textureType;
 } tmu_t;
 
+#if defined( __riscos__ )
+// RISC OS port: draws by render pass and 3D views per frame, for openQ4$GLStats (riscos_glstats.c)
+extern "C" int riscos_gl_pass;
+extern "C" unsigned riscos_gl_views;
+#endif
 const int MAX_MULTITEXTURE_UNITS =	8;
 typedef struct {
 	tmu_t		tmu[MAX_MULTITEXTURE_UNITS];

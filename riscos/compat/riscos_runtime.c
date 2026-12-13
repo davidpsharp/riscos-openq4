@@ -533,11 +533,22 @@ static void riscos_change_callback(unsigned handler, unsigned r12, unsigned buff
   if (old_buffer) *old_buffer = r3;
 }
 
+static int riscos_prof_frozen;
+/* Stop sampling but keep the samples for exit (called when benchmarkViewSweep ends, so the ring
+   holds the pan, not the shutdown after it) */
+void riscos_prof_freeze(void)
+{
+  if (!riscos_prof_path || riscos_prof_frozen)
+    return;
+  riscos_change_callback(riscos_prof.old_handler, riscos_prof.old_r12, riscos_prof.buffer, 0, 0, 0);
+  riscos_prof_frozen = 1;
+}
+
 static void riscos_prof_stop(void)
 {
   if (!riscos_prof_path)
     return;
-  riscos_change_callback(riscos_prof.old_handler, riscos_prof.old_r12, riscos_prof.buffer, 0, 0, 0);
+  riscos_prof_freeze();
   unsigned count = riscos_prof.count, n = count < RISCOS_PROF_PAIRS ? count : RISCOS_PROF_PAIRS;
   FILE *f = fopen(riscos_prof_path, "wb");
   if (!f) {

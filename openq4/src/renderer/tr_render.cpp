@@ -1159,8 +1159,15 @@ void RB_DrawView( const void *data ) {
 
 	RB_ShowOverdraw();
 
+#if defined( __riscos__ )
+	riscos_gl_views++; // RISC OS port: views a frame in openQ4$GLStats, draws by view kind and pass
+	riscos_gl_pass = !backEnd.viewDef->viewEntitys ? 16 : backEnd.viewDef->isSubview ? 8 : 0;
+#endif
 	// render the scene, jumping to the hardware specific interaction renderers
 	RB_STD_DrawView();
+#if defined( __riscos__ )
+	riscos_gl_pass = 24; // after a view: 2D and anything else
+#endif
 
 	// restore the context for 2D drawing if we were stubbing it out
 	if ( r_skipRenderContext.GetBool() && backEnd.viewDef->viewEntitys ) {

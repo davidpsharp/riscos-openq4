@@ -38,6 +38,14 @@ static unsigned wcalls[S_COUNT], wframes;  /* at the start of the 5 s window */
 static uint64_t wusec[S_COUNT];
 static int verbose;
 static unsigned long filtered;                 /* redundant glActiveTexture calls skipped (below) */
+/* Draws by render pass: the back end sets riscos_gl_pass as it enters each pass (draw_common.cpp,
+   draw_arb2.cpp) and counts 3D views in riscos_gl_views (tr_render.cpp RB_DrawView). */
+int riscos_gl_pass;
+unsigned riscos_gl_views;
+static unsigned pass_draws[32], wviews;  /* index: view kind << 3 | pass */
+static const char *const pass_name[8] = { "other", "depth", "lights", "shader", "fog", "?", "?", "?" };
+static const char *const kind_name[4] = { "main", "subview", "noentities", "outside" };
+#define COUNT_PASS() do { if (on > 0) pass_draws[riscos_gl_pass & 31]++; } while (0)
 void riscos_gl_stats_osbyte_report(unsigned wf);
 static void allocs_report(unsigned wf);                        /* openQ4$GLStats 2: log each texture and buffer creation */
 
@@ -96,6 +104,12 @@ void riscos_gl_stats_swap(uint64_t us)
     }
     riscos_gl_stats_osbyte_report(wf);
     if (filtered && wf) { fprintf(stderr, " ActiveTexture-filtered %.1f", (double)filtered / wf); filtered = 0; }
+    if (wf) {
+      fprintf(stderr, "; views %.1f, draws by pass:", (double)(riscos_gl_views - wviews) / wf);
+      for (int i = 0; i < 32; i++)
+        if (pass_draws[i]) fprintf(stderr, " %s/%s %.1f", kind_name[i >> 3], pass_name[i & 7], (double)pass_draws[i] / wf);
+    }
+    memset(pass_draws, 0, sizeof pass_draws); wviews = riscos_gl_views;
     allocs_report(wf);
     wframes = frames;
     fputc('\n', stderr);
@@ -159,9 +173,9 @@ void __wrap_glFinish(void) { TIMED(S_Finish, __real_glFinish()); }
 void __real_glFlush(void);
 void __wrap_glFlush(void) { TIMED(S_Flush, __real_glFlush()); }
 void __real_glDrawElements(unsigned, int, unsigned, const void *);
-void __wrap_glDrawElements(unsigned m, int c, unsigned t, const void *i) { TIMED(S_DrawElements, __real_glDrawElements(m, c, t, i)); }
+void __wrap_glDrawElements(unsigned m, int c, unsigned t, const void *i) { COUNT_PASS(); TIMED(S_DrawElements, __real_glDrawElements(m, c, t, i)); }
 void __real_glDrawArrays(unsigned, int, int);
-void __wrap_glDrawArrays(unsigned m, int f, int c) { TIMED(S_DrawArrays, __real_glDrawArrays(m, f, c)); }
+void __wrap_glDrawArrays(unsigned m, int f, int c) { COUNT_PASS(); TIMED(S_DrawArrays, __real_glDrawArrays(m, f, c)); }
 void __real_glTexImage2D(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);
 void __wrap_glTexImage2D(unsigned a, int b, int c, int d, int e, int f, unsigned g, unsigned h, const void *p)
 {
@@ -217,7 +231,7 @@ static unsigned h_ClientWaitSync(void *s, unsigned f, uint64_t t) { TIMEDR(S_Cli
 static void *(*r_FenceSync)(unsigned, unsigned);
 static void *h_FenceSync(unsigned a, unsigned b) { TIMEDR(S_FenceSync, void *, r_FenceSync(a, b)); }
 static void (*r_DrawRangeElements)(unsigned, unsigned, unsigned, int, unsigned, const void *);
-static void h_DrawRangeElements(unsigned m, unsigned s, unsigned e, int c, unsigned t, const void *i) { TIMED(S_DrawRangeElements, r_DrawRangeElements(m, s, e, c, t, i)); }
+static void h_DrawRangeElements(unsigned m, unsigned s, unsigned e, int c, unsigned t, const void *i) { COUNT_PASS(); TIMED(S_DrawRangeElements, r_DrawRangeElements(m, s, e, c, t, i)); }
 
 static int is(const char *n, const char *base)
 {
