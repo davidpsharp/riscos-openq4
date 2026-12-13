@@ -42,3 +42,4 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/renderer/RenderSystem_init.cpp: on a Pi (openQ4$Machine pi) ETC2 allowed in desktop GL and S3TC unused (openQ4$ETC2 0: not), 2026-12-13.
 - src/renderer/tr_render.cpp, draw_common.cpp, draw_arb2.cpp, tr_local.h: riscos_gl_pass/riscos_gl_views for openQ4$GLStats' draws by view and pass, 2026-12-13.
 - src/game/Player.cpp: benchmarkViewSweep's end stops openQ4$Profile's sampling (riscos_prof_freeze), 2026-12-13.
+- src/bse/BSE_Effect.cpp: rvBSE::UpdateSegments compared the template count with mSegments.Size() (bytes, 16 for an empty list on 32-bit) instead of Num(): effects of 16 segments crashed (null rvSegment) on the Pi, 2026-12-13.

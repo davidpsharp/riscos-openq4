@@ -604,7 +604,10 @@ void rvBSE::UpdateSegments(float time)
 	v3 = this->mDeclEffect->mSegmentTemplates.Num();
 	if (v3 > 0)
 	{
-		if (v3 != this->mSegments.Size())
+		// __riscos__: was mSegments.Size(), which is bytes (sizeof(idList) + allocated): with no
+		// segments yet it is 16 on 32-bit ARM, so an effect of 16 segments never got its list and
+		// Init ran on a null pointer (a crash on the first shots at Air Defense's first monster).
+		if (v3 != this->mSegments.Num())
 		{
 			mSegments.SetNum(v3);
 		}
