@@ -3999,6 +3999,17 @@ if build_engine or build_games
 endif
 
 if build_engine and is_riscos
+  # RISC OS port: NEON skinning for a Pi 4, the only file built for NEON (RoMac's NEON corrupts
+  # data); linked whole, as Simd.cpp refers to it weakly and chooses it at run time.
+  # Keep it last in link_whole: inline functions it emits as weak copies (BlendJoints) are then
+  # taken from the VFP objects linked before it, not from this NEON one.
+  riscos_neon_library = static_library(
+    'openq4_riscos_neon',
+    'src/idlib/math/Simd_RiscOSNeon.cpp',
+    include_directories: engine_include_dirs,
+    cpp_args: client_engine_cpp_args + ['-mfpu=neon'],
+    install: false,
+  )
   # RISC OS port: one static ELF holding the engine, the GL renderer and the game
   # (riscos/link-game.sh); riscos/compat/aeabi.c supplies clang's EABI memory helpers.
   executable(
@@ -4006,7 +4017,7 @@ if build_engine and is_riscos
     meson.project_source_root() / '../riscos/compat/aeabi.c',
     meson.project_source_root() / '../riscos/compat/riscos_runtime.c',
     meson.project_source_root() / '../riscos/compat/riscos_glstats.c',
-    link_whole: [riscos_client_library, game_module_target],
+    link_whole: [riscos_client_library, game_module_target, riscos_neon_library],
     link_with: client_link_with,
     dependencies: client_deps,
     link_args: engine_link_args,

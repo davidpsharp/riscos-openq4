@@ -405,14 +405,18 @@ const unsigned char *__wrap_glGetString(GLenum_ name)
   if (name != 0x1F03 /* GL_EXTENSIONS */ || !s)
     return s;
   if (!filtered) {
-    const char *hide = getenv("openQ4$GLHide");
+    /* UnixLib's getenv frees the last $-variable's value on the next call: copy the first */
+    const char *hide_env = getenv("openQ4$GLHide");
+    char *hide = hide_env ? strdup(hide_env) : NULL;
     const char *mode = getenv("openQ4$GLExt");
     const int only_romac = !(mode && strcmp(mode, "all") == 0);
     size_t len = strlen((const char *)s);
     fprintf(stderr, "openQ4: GL_EXTENSIONS %s\n", s);
     filtered = malloc(len + 1);
-    if (!filtered)
+    if (!filtered) {
+      free(hide);
       return s;
+    }
     char *out = filtered;
     const char *p = (const char *)s;
     while (*p) {
@@ -434,6 +438,7 @@ const unsigned char *__wrap_glGetString(GLenum_ name)
     *out = 0;
     if (hide || only_romac)
       fprintf(stderr, "openQ4: GL_EXTENSIONS shown %s\n", filtered);
+    free(hide);
   }
   return (const unsigned char *)filtered;
 }
@@ -535,7 +540,12 @@ static void riscos_prof_stop(void)
   riscos_change_callback(riscos_prof.old_handler, riscos_prof.old_r12, riscos_prof.buffer, 0, 0, 0);
   unsigned count = riscos_prof.count, n = count < RISCOS_PROF_PAIRS ? count : RISCOS_PROF_PAIRS;
   FILE *f = fopen(riscos_prof_path, "wb");
-  if (f) {
+  if (!f) {
+    fprintf(stderr, "openQ4: can't write the profile to %s\n", riscos_prof_path);
+    riscos_prof_path = NULL;
+    return;
+  }
+  {
     for (unsigned k = count - n; k != count; k++)
       fwrite(&riscos_prof_ring[(k & (RISCOS_PROF_PAIRS - 1)) * 2], 8, 1, f);
     fclose(f);

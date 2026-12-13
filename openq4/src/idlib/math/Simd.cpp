@@ -12,6 +12,11 @@ idSIMDProcessor	*	processor = NULL;			// pointer to SIMD processor
 idSIMDProcessor *	generic = NULL;				// pointer to generic SIMD implementation
 idSIMDProcessor *	SIMDProcessor = NULL;
 
+#if defined( __riscos__ )
+// RISC OS port: NEON skinning for a Pi 4 (Simd_RiscOSNeon.cpp, linked into the RISC OS program only)
+idSIMDProcessor *RiscOS_NewNeonSIMD( void ) __attribute__(( weak ));
+#endif
+
 
 /*
 ================
@@ -58,6 +63,20 @@ void idSIMD::InitProcessor( const char *module, bool forceGeneric ) {
 			} else {
 				processor = generic;
 			}
+#elif defined( __riscos__ )
+			// RISC OS port: on a Pi 4 only (!Run sets openQ4$Machine pi); RoMac's NEON corrupts data.
+			// openQ4$NEON 0 keeps the generic code. UnixLib's getenv returns one shared buffer for
+			// RISC OS variables, so each value is tested before the next getenv.
+			const char *env = getenv( "openQ4$Machine" );
+			const bool onPi = env != NULL && strcmp( env, "pi" ) == 0;
+			env = getenv( "openQ4$NEON" );
+			const bool neonOff = env != NULL && env[0] == '0';
+			if ( RiscOS_NewNeonSIMD != NULL && onPi && !neonOff ) {
+				processor = RiscOS_NewNeonSIMD();
+			} else {
+				processor = generic;
+			}
+			fprintf( stderr, "openQ4: %s SIMD: %s\n", module, processor != generic ? "NEON skinning (Pi 4)" : "generic" );
 #else
 			processor = generic;
 #endif

@@ -164,3 +164,18 @@ fell in the intro cutscene, at a point that depended on the build's speed. It no
 - **M3 plays on RoMac**: a campaign map, sound, mouse look, measured fps; app polish (icon, Info, Help, launcher).
 - **M4 Pi 4**: runs, then profiled and tuned.
 
+
+### 2026-12-13 (NEON skinning)
+- **NEON skinning on a Pi** (`src/idlib/math/Simd_RiscOSNeon.cpp`, the only file built with
+  `-mfpu=neon`; Simd.cpp's InitProcessor picks it when `openQ4$Machine` is `pi`, `openQ4$NEON 0`
+  keeps the generic code; RoMac stays generic, as its NEON corrupts data). `testSIMD` on plato: results
+  match; TransformVertsNew 50,000 -> 18,000 clocks per 1024 verts, TransformVertsAndTangents
+  71,000 -> 38,000. Pan (plato, same binary): NEON off 24.0 fps (gfr 10 ms), on 26.0 and 25.9 (gfr 8).
+- The NEON object is linked last (link_whole) so weak inline copies it emits (BlendJoints) come
+  from the VFP objects; checked with nm (the kept copy isn't in the NEON object's range).
+- UnixLib's getenv, for any name with a `$`, returns one static buffer and frees it on the next such
+  call (libunixlib/unix/ul_getenv.c): `openQ4$Machine` read as "" after `openQ4$NEON` was read.
+  Test or strdup each value before the next call (KB lesson); riscos_runtime.c's GLHide had the same.
+- `openQ4$Profile` needs a writable path: plato has no RAM disc, and the "written" line still prints.
+- RoMac (generic code) on a loaded Mac (load 5-19): 0.1.4 35.2/38.0 fps, this build 36.1-37.0: no change.
+- Next: V3DM$GLThread (MWC module); draw count; texture preloading; a fresh profile with NEON.
