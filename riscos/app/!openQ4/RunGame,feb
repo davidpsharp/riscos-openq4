@@ -1,0 +1,9 @@
+| RISC OS port, copyright David Sharp 2026
+| Runs the game: from the Loading window (as its own task) or from !Run. Arguments go to the game.
+| The heap is a dynamic area and Mesa is in SOManager's, so the slot only holds the program (an
+| ELF run by !SharedLibs' loader: code, static data and its zero-filled data).
+WimpSlot -min 200000K -max 200000K
+Dir <openQ4$Dir>
+| Window size and renderer: baseoq4.openq4_riscos/cfg (RISC OS caps this line at 255 characters).
+Run <openQ4$Dir>.openQ4 +set fs_basepath /<openQ4$Base> %*0 >/<openQ4$Dir>/stdout 2>/<openQ4$Dir>/stderr
+Unset openQ4$Progress

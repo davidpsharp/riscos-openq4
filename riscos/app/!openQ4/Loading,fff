@@ -1,0 +1,98 @@
+10 REM RISC OS port, copyright David Sharp 2026
+20 REM !openQ4's Loading window, run by !Run. It draws itself, starts the game (RunGame, with !Run's
+25 REM arguments from openQ4$Args) as a task of its own, as the Filer would, and shows the stage
+30 REM and a bar from openQ4$Progress, "<percent> <next percent> <stage>" (set by the game), easing
+40 REM towards <next percent> between reports. It quits at "done" (the game's window opens), when the
+50 REM variable goes (RunGame unsets it after the game), on Message_Quit, or after 10 minutes.
+60 REM The desktop is frozen while the program loads, so the window draws itself once, at once.
+70 ON ERROR SYS "XWimp_CloseDown",task%,&4B534154:END
+80 task%=0:quit%=FALSE
+90 DIM b% 1023,c% 63,msgs% 7,title% 47,stage% 95,var% 255
+100 !msgs%=0
+110 SYS "Wimp_Initialise",310,&4B534154,"openQ4 loading",msgs% TO ,task%
+120 SYS "OS_ReadModeVariable",-1,11 TO ,,xl%
+130 SYS "OS_ReadModeVariable",-1,12 TO ,,yl%
+140 SYS "OS_ReadModeVariable",-1,4 TO ,,xe%
+150 SYS "OS_ReadModeVariable",-1,5 TO ,,ye%
+160 sw%=(xl%+1)<<xe%:sh%=(yl%+1)<<ye%
+170 w%=760:h%=200:x0%=(sw%-w%) DIV 2:y0%=(sh%-h%) DIV 2
+180 b%!0=x0%:b%!4=y0%:b%!8=x0%+w%:b%!12=y0%+h%:b%!16=0:b%!20=0:b%!24=-1
+190 REM new format, auto-redraw (the Wimp draws the icons), no title or other furniture
+200 b%!28=&80000010
+210 b%?32=7:b%?33=2:b%?34=7:b%?35=1:b%?36=3:b%?37=1:b%?38=12:b%?39=0
+220 b%!40=0:b%!44=-h%:b%!48=w%:b%!52=0
+230 b%!56=0:b%!60=0:b%!64=1:b%!68=0:b%!72=0:b%!76=0:b%!80=0:b%!84=0
+240 SYS "Wimp_CreateWindow",,b% TO win%
+250 $title%="openQ4 (Quake 4)"
+260 $stage%="Loading openQ4..."
+270 frame%=FNicon(0,-h%,w%,0,&17000024,0,0)
+280 t%=FNicon(24,-70,w%-24,-14,&17000119,title%,48)
+290 s%=FNicon(24,-118,w%-24,-74,&17000119,stage%,96)
+300 bx0%=40:bx1%=w%-40:by0%=-170:by1%=-130
+310 bg%=FNicon(bx0%,by0%,bx1%,by1%,&07000024,0,0)
+320 fill%=FNicon(bx0%+4,by0%+4,bx0%+6,by1%-4,&E7000020,0,0)
+330 PROCopen
+340 PROCdrawnow
+345 SYS "XOS_ReadVarVal","openQ4$Args",var%,255,0,3 TO ,,len%;f%:IF (f% AND 1) THEN len%=0
+346 var%?len%=13:a$=MID$($var%,2)
+347 SYS "Wimp_StartTask","Obey <openQ4$Dir>.RunGame "+a$
+350 start%=TIME:shown=0:fw%=2:last$=""
+360 REPEAT
+370   SYS "OS_ReadMonotonicTime" TO now%
+380   SYS "Wimp_PollIdle",&30,b%,now%+20 TO r%
+390   CASE r% OF
+400     WHEN 0:PROCtick
+410     WHEN 2:SYS "Wimp_OpenWindow",,b%
+420     WHEN 17,18:IF b%!16=0 THEN quit%=TRUE
+430   ENDCASE
+440 UNTIL quit%
+450 SYS "Wimp_CloseDown",task%,&4B534154
+460 END
+470 :
+480 DEF FNicon(ix0%,iy0%,ix1%,iy1%,fl%,tx%,l%)
+490 c%!0=win%:c%!4=ix0%:c%!8=iy0%:c%!12=ix1%:c%!16=iy1%:c%!20=fl%
+500 c%!24=tx%:c%!28=-1:c%!32=l%
+510 SYS "Wimp_CreateIcon",,c% TO i%
+520 =i%
+530 :
+540 REM to the front (the game's window opens over it), opened at once
+550 DEF PROCopen
+560 b%!0=win%:SYS "Wimp_GetWindowState",,b%
+570 b%!28=-1:SYS "Wimp_OpenWindow",,b%
+580 ENDPROC
+590 :
+600 REM draws the window now, before the first Wimp_Poll: nothing else redraws the desktop until
+610 REM the game starts polling, and till then the Wimp neither updates the window nor plots its
+615 REM icons, so this draws the same picture straight onto the screen (the Wimp's own replaces it)
+620 DEF PROCdrawnow
+630 LOCAL ox%,oy%
+640 ox%=x0%:oy%=y0%+h%
+650 SYS "Wimp_SetColour",1:RECTANGLE FILL x0%,y0%,w%-1,h%-1
+655 SYS "Wimp_SetColour",7:RECTANGLE x0%,y0%,w%-1,h%-1
+660 PROCtext($title%,oy%-42):PROCtext($stage%,oy%-96)
+670 SYS "Wimp_SetColour",0:RECTANGLE FILL ox%+bx0%,oy%+by0%,bx1%-bx0%-1,by1%-by0%-1
+680 SYS "Wimp_SetColour",7:RECTANGLE ox%+bx0%,oy%+by0%,bx1%-bx0%-1,by1%-by0%-1
+690 SYS "Wimp_SetColour",14:RECTANGLE FILL ox%+bx0%+4,oy%+by0%+4,2,by1%-by0%-9
+700 ENDPROC
+703 DEF PROCtext(t$,cy%)
+704 LOCAL tw%
+705 SYS "Wimp_TextOp",0,&00000000,&DDDDDD00
+706 SYS "Wimp_TextOp",1,t$,0 TO tw%
+707 SYS "Wimp_TextOp",2,t$,-1,-1,x0%+(w%-tw%) DIV 2,cy%-8
+708 ENDPROC
+710 :
+730 :
+740 DEF PROCtick
+750 LOCAL len%,f%,v$,rest$,txt$,pct,nxt,n%
+760 SYS "XOS_ReadVarVal","openQ4$Progress",var%,255,0,3 TO ,,len%;f%
+770 IF (f% AND 1) OR len%<=0 THEN quit%=TRUE:ENDPROC
+780 var%?len%=13:v$=$var%
+790 pct=VAL(v$):rest$=MID$(v$,INSTR(v$+" "," ")+1)
+800 nxt=VAL(rest$):txt$=MID$(rest$,INSTR(rest$+" "," ")+1)
+810 IF txt$="done" OR TIME-start%>60000 THEN quit%=TRUE:ENDPROC
+820 IF pct>shown THEN shown=pct
+830 IF nxt>shown THEN shown+=(nxt-shown)*0.03
+840 IF txt$<>last$ THEN last$=txt$:$stage%=txt$+"...":c%!0=win%:c%!4=s%:c%!8=0:c%!12=0:SYS "Wimp_SetIconState",,c%:PROCopen
+850 n%=INT((bx1%-bx0%-8)*shown/100):IF n%<2 THEN n%=2
+860 IF n%<>fw% THEN fw%=n%:SYS "Wimp_ResizeIcon",win%,fill%,bx0%+4,by0%+4,bx0%+4+n%,by1%-4:SYS "Wimp_ForceRedraw",win%,bx0%,by0%,bx1%,by1%
+870 ENDPROC

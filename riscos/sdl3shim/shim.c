@@ -96,10 +96,14 @@ bool SDL_IsMainThread(void) { return pthread_equal(pthread_self(), main_thread) 
 #define S2_FLAGS (SDL_INIT_AUDIO | SDL_INIT_VIDEO | SDL_INIT_EVENTS)
 static SDL_InitFlags fake_init;
 bool SDL_Init(SDL_InitFlags f) { return SDL_InitSubSystem(f); }
+/* openQ4 is a Wimp task of its own during start-up (riscos_runtime.c) and hands that over
+   before SDL's video starts its own (SDL's events start earlier, without one); weak, so other programs using the shim link without it */
+extern void riscos_progress_wimp_end(void) __attribute__((weak));
 bool SDL_InitSubSystem(SDL_InitFlags f)
 {
   fake_init |= f & ~S2_FLAGS;
   if (f & S2_FLAGS) {
+    if ((f & SDL_INIT_VIDEO) && riscos_progress_wimp_end) riscos_progress_wimp_end();
     if (s2_was_init(0) == 0) { if (s2_init(0) != 0) return false; }
     return s2_init_sub(f & S2_FLAGS) == 0;
   }

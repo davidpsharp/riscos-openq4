@@ -612,3 +612,99 @@ static void riscos_prof_start(void)
   atexit(riscos_prof_stop);
   fprintf(stderr, "openQ4: profiling into %s\n", riscos_prof_path);
 }
+
+/* Start-up progress for !openQ4's Loading window (a BASIC task run by !Run, which starts the game):
+   openQ4$Progress is "<percent> <next percent> <stage>", or "100 100 done" as SDL's video starts
+   (the game's window, with its own loading screen, opens then). The stages are console lines; the
+   percentages follow a Pi 4's timings (the program's own load, before main, is under a third). */
+static int riscos_progress_done;
+
+static void riscos_progress_set(int pct, int next, const char *text)
+{
+  char v[96];
+  _kernel_swi_regs r;
+  snprintf(v, sizeof v, "%d %d %s", pct, next, text);
+  r.r[0] = (int)"openQ4$Progress"; r.r[1] = (int)v; r.r[2] = strlen(v); r.r[3] = 0; r.r[4] = 0;
+  _kernel_swi(0x24 /* OS_SetVarVal */, &r, &r);
+}
+
+/* Until SDL starts (the sound system, just before the window), openQ4 is a Wimp task of its own,
+   polling at most every 0.1 s from the console and the start-up hook, so the desktop and the
+   Loading window keep running: before, the desktop froze for the whole start-up. */
+static int riscos_progress_task, riscos_progress_task_over, riscos_progress_last;
+static int riscos_progress_block[64];
+
+void riscos_progress_wimp_end(void)
+{
+  _kernel_swi_regs r;
+  if (riscos_progress_task) {
+    r.r[0] = riscos_progress_task; r.r[1] = 0x4B534154;
+    _kernel_swi(0x400DD /* Wimp_CloseDown */, &r, &r);
+    riscos_progress_task = 0;
+  }
+  riscos_progress_task_over = 1;
+  /* the game's window opens next, with its own loading screen: the Loading window closes */
+  if (!riscos_progress_done) {
+    riscos_progress_set(100, 100, "done");
+    riscos_progress_done = 1;
+  }
+}
+
+void riscos_progress_poll(void)
+{
+  _kernel_swi_regs r;
+  if (riscos_progress_task_over || riscos_progress_done)
+    return;
+  _kernel_swi(0x42 /* OS_ReadMonotonicTime */, &r, &r);
+  if (riscos_progress_task && r.r[0] - riscos_progress_last < 10)
+    return;
+  riscos_progress_last = r.r[0];
+  if (!riscos_progress_task) {
+    static const int messages[] = { 0 };   /* only Message_Quit, which always comes */
+    const char *v = getenv("openQ4$Progress");
+    if (!v || !*v) {                       /* not started by !Run: leave the desktop alone */
+      riscos_progress_task_over = 1;
+      return;
+    }
+    r.r[0] = 310; r.r[1] = 0x4B534154; r.r[2] = (int)"openQ4"; r.r[3] = (int)messages;
+    if (_kernel_swi(0x400C0 /* Wimp_Initialise */, &r, &r) != NULL) {
+      riscos_progress_task_over = 1;       /* in a TaskWindow, say */
+      return;
+    }
+    riscos_progress_task = r.r[1];
+  }
+  r.r[0] = 0x1FFE;                          /* nulls and messages only: control comes straight back */
+  r.r[1] = (int)riscos_progress_block;
+  if (_kernel_swi(0x400C7 /* Wimp_Poll */, &r, &r) != NULL)
+    return;
+  if ((r.r[0] == 17 || r.r[0] == 18) && riscos_progress_block[4] == 0) {   /* Message_Quit */
+    riscos_progress_wimp_end();
+    exit(0);
+  }
+}
+
+void riscos_progress_line(const char *line)
+{
+  riscos_progress_poll();
+  static const struct { const char *match; int pct, next; const char *text; } stages[] = {
+    { "Initializing File System",  30, 68, "Opening Quake 4's data" },
+    { "file system initialized",   68, 96, "Reading definitions" },
+    { "Initializing Sound System", 96, 99, "Starting sound" },
+  };
+  if (riscos_progress_done || !line || (line[0] != '-' && line[0] != 'f'))
+    return;
+  for (unsigned i = 0; i < sizeof stages / sizeof stages[0]; i++)
+    if (strstr(line, stages[i].match)) {
+      riscos_progress_set(stages[i].pct, stages[i].next, stages[i].text);
+      return;
+    }
+}
+
+__attribute__((constructor)) static void riscos_progress_start(void)
+{
+  const char *v = getenv("openQ4$Progress");   /* set by !Run, which started the Loading window */
+  if (v && *v)
+    riscos_progress_set(28, 30, "Starting openQ4");
+  else
+    riscos_progress_done = 1;
+}

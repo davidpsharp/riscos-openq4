@@ -50,11 +50,12 @@ If "<openQ4$GLCorridor>" = "" Then Set openQ4$GLCorridor 0
 If "<openQ4$EGLInterval>" = "" Then If "<openQ4$Machine>" = "pi" Then Set openQ4$EGLInterval 0
 If "<openQ4$HeapMax>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$HeapMax 1024
 If "<openQ4$HeapMax>" = "" Then Set openQ4$HeapMax 768
-| The heap is a dynamic area and Mesa is in SOManager's, so the slot only holds the program (an
-| ELF run by !SharedLibs' loader: code, static data and its zero-filled data).
 | The loader finds Mesa in !MesaLibs (checked above).
 Set openQ4$LD$Env "LD_LIBRARY_PATH=/MesaLibs:"
-WimpSlot -min 200000K -max 200000K
-Dir <openQ4$Dir>
-| Window size and renderer: baseoq4.openq4_riscos/cfg (RISC OS caps this line at 255 characters).
-Run <openQ4$Dir>.openQ4 +set fs_basepath /<openQ4$Base> %*0 >/<openQ4$Dir>/stdout 2>/<openQ4$Dir>/stderr
+| The Loading window (a small BASIC task) shows the start-up's progress, which the game reports
+| in openQ4$Progress, and starts the game (RunGame) as its own task, as the Filer would; it closes
+| when the game's window opens. "Set openQ4$NoLoading 1" first: no window, the game straight away.
+Set openQ4$Args -%*0
+If "<openQ4$NoLoading>" <> "" Then Obey <openQ4$Dir>.RunGame %*0
+If "<openQ4$NoLoading>" = "" Then Set openQ4$Progress 0 28 Loading openQ4
+If "<openQ4$NoLoading>" = "" Then BASIC -quit <openQ4$Dir>.Loading

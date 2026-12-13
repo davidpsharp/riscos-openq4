@@ -179,6 +179,8 @@ idCVar com_showAsyncStats( "com_showAsyncStats", "0", CVAR_BOOL|CVAR_SYSTEM|CVAR
 idCVar com_showSoundDecoders( "com_showSoundDecoders", "0", CVAR_BOOL|CVAR_SYSTEM|CVAR_NOCHEAT, "show sound decoders" );
 #ifdef __riscos__
 extern "C" void riscos_prof_restart( void );
+extern "C" void riscos_progress_line( const char *line );
+extern "C" void riscos_progress_poll( void );
 #endif
 idCVar com_timestampPrints( "com_timestampPrints", "0", CVAR_SYSTEM, "print time with each console print, 1 = msec, 2 = sec", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
 idCVar com_timescale( "timescale", "1", CVAR_SYSTEM | CVAR_FLOAT, "scales the time", 0.1f, 10.0f );
@@ -1516,6 +1518,9 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 		msg[sizeof(msg)-2] = '\n'; msg[sizeof(msg)-1] = '\0'; // avoid output garbling
 		Sys_Printf( "idCommon::VPrintf: truncated to %zu characters\n", strlen(msg)-1 );
 	}
+#ifdef __riscos__
+	riscos_progress_line( msg + timeLength );	// RISC OS port: start-up stages for !openQ4's Loading window
+#endif
 
 	if ( Common_QueueOffMainThread( false, msg ) ) {
 		return;
@@ -6895,6 +6900,9 @@ bool openQ4_UpdateInitialization( void ) {
 		if ( gap > 50 && cvarSystem->GetCVarBool( "ui_retainedTrace" ) ) {
 			common->Printf( "INITIALIZATION_HOOK_GAP msec=%.1f\n", gap );
 		}
+#ifdef __riscos__
+		riscos_progress_poll();	// RISC OS port: let the desktop (and !openQ4's Loading window) run
+#endif
 #if defined( USE_SDL3 )
 		// An engine reload shows its new window long before the frame loop
 		// pumps again; a window that reads no messages for five seconds is
