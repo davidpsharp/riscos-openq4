@@ -205,3 +205,16 @@ fell in the intro cutscene, at a point that depended on the build's speed. It no
 - socrates (2 GB): pan 35.4 and 36.4 fps, nothing refused; first load 177 s (encoding), then 82 s.
 - Next: fewer state calls per draw (redundant binds/pointers, as the glActiveTexture filter);
   ETC2/EAC for bump maps (needs the shader to rebuild Z); higher texture limits now there's memory.
+
+### Faces split down the middle (2026-12-13, open)
+On a Pi 4 (socrates), Medic Anderson's face and body are lit differently either side of the
+model's mirror line: one half darker, with a hard vertical edge through the forehead and nose.
+Reproduce: `+exec faces.cfg +map game/airdefense1` with `bind F6 "spawn char_marine_npc_anderson_airdefense"`,
+Return to continue, walk forward ~25 key presses, F6 (he spawns in front, facing the camera).
+Ruled out (no change): NEON skinning (openQ4$NEON 0), texture sizes (image_downSize*Limit 512,
+live reload), the GL corridor (openQ4$GLCorridor 1), r_useNewSkinning, r_useDeferredTangents,
+r_deriveBiTangents. Still there with r_skipBump 1, so the vertex normals/tangents of one half
+differ, not the normal map. Anderson's head material uses unSmoothedTangents; the face's mirror
+line is the texture's left edge (u = 0). Not yet: RoMac comparison (if RoMac shows it, it is in
+the generic engine, perhaps 32-bit like the effects crash; if not, Pi GPU/Mesa), ETC2 off
+(the run lost Anderson), r_showTangentSpace.
