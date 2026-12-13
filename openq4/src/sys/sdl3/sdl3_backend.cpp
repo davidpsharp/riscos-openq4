@@ -1287,6 +1287,17 @@ static void SDL3_InvalidateMenuMouseRouting(void) {
 	s_menuMouseRouteActive = false;
 }
 
+#ifdef __riscos__
+// RISC OS port: over the menus, the desktop's pointer, which moves at once, rather than the game's
+// cursor, which moves only as often as the menus draw (1-3 times a second on a Pi 4 while a menu
+// first animates). The game's cursor stays where the mouse is captured (screens in the world).
+idCVar in_riscosPointer( "in_riscosPointer", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
+	"RISC OS: show the desktop's pointer over the menus instead of the game's cursor" );
+bool Sys_MenuUsesSystemPointer( void ) {
+	return in_riscosPointer.GetBool() && s_sdlWindow != NULL && !SDL3_IsMouseCaptured();
+}
+#endif
+
 static void SDL3_UpdateCursorVisibility(void) {
 	if (!s_sdlWindow) {
 		return;
@@ -1299,6 +1310,12 @@ static void SDL3_UpdateCursorVisibility(void) {
 
 	if (SDL3_ShouldRouteMenuMouse() && win32.activeApp && (win32.cdsFullscreen || s_menuMouseInsideWindow) &&
 		!(RetainedUI_IsOpen() && !(console && console->Active()))) {
+#ifdef __riscos__
+		if (Sys_MenuUsesSystemPointer()) {
+			(void)SDL_ShowCursor();
+			return;
+		}
+#endif
 		(void)SDL_HideCursor();
 		return;
 	}

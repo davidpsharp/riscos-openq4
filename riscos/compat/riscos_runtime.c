@@ -544,6 +544,13 @@ void riscos_prof_freeze(void)
   riscos_prof_frozen = 1;
 }
 
+/* Starts the ring again (the main menu is up), so it holds what follows rather than the load. */
+void riscos_prof_restart(void)
+{
+  if (riscos_prof_path && !riscos_prof_frozen)
+    riscos_prof.count = 0;
+}
+
 static void riscos_prof_stop(void)
 {
   if (!riscos_prof_path)

@@ -1786,7 +1786,15 @@ void idUserInterfaceRetained::Redraw(int time, bool useAspectCorrection) {
 // The cursor shows whenever the menus hold the mouse, whatever was pressed
 // last, as the stock menus' does; only controller navigation hides it, as the
 // stock menus' controllerNavigation did, until the mouse moves again.
+#ifdef __riscos__
+bool Sys_MenuUsesSystemPointer( void );
+#endif
 void idUserInterfaceRetained::DrawCursor() {
+#ifdef __riscos__
+	if ( Sys_MenuUsesSystemPointer() ) {
+		return;	// RISC OS port: the desktop's pointer shows instead (sdl3_backend.cpp)
+	}
+#endif
 	if ((impl->suspended && !impl->pointerPlaced) || idKeyInput::LastInputWasController() || idKeyInput::LastPointerWasTouch()) return;
 	Viewport viewport;
 	if (!RetainedUI_DefaultViewport(viewport)) return;

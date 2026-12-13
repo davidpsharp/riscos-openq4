@@ -1596,7 +1596,15 @@ void idUserInterfaceLocal::Redraw( int _time, bool useAspectCorrection ) {
 	}
 }
 
+#ifdef __riscos__
+bool Sys_MenuUsesSystemPointer( void );
+#endif
 void idUserInterfaceLocal::DrawCursor() {
+#ifdef __riscos__
+	if ( Sys_MenuUsesSystemPointer() ) {
+		return;	// RISC OS port: the desktop's pointer shows instead (sdl3_backend.cpp)
+	}
+#endif
 	if ( controllerNavigation ) {
 		return;
 	}

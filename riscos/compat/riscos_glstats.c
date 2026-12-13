@@ -111,6 +111,13 @@ void riscos_gl_stats_swap(uint64_t us)
     }
     memset(pass_draws, 0, sizeof pass_draws); wviews = riscos_gl_views;
     allocs_report(wf);
+    {
+      /* openQ4$ProfFreezeFps n: stop openQ4$Profile's sampling once 5 s run at n fps or more (to
+         profile a slow stretch that later speeds up, such as the main menu's first seconds) */
+      extern void riscos_prof_freeze(void);
+      const char *v = getenv("openQ4$ProfFreezeFps");
+      if (v && *v && wf >= 5u * (unsigned)atoi(v)) riscos_prof_freeze();
+    }
     wframes = frames;
     fputc('\n', stderr);
   }

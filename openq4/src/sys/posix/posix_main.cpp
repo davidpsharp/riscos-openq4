@@ -925,6 +925,20 @@ const char *Sys_DefaultCDPath( void ) {
 		return contentRoot;
 	}
 #endif
+#if defined( __riscos__ )
+	// RISC OS port: !Run sets the current directory to !openQ4 and, unless the data is elsewhere,
+	// openQ4$Base (fs_basepath) to the same folder: then a CD path opened and checksummed all 36
+	// retail paks a second time (a few seconds on a Pi) only to drop them as copies. (UnixLib's
+	// getenv reuses one buffer for "$" names: compare before the second call frees the first.)
+	{
+		const char *base = getenv( "openQ4$Base" );
+		idStr baseCopy = base != NULL ? base : "";
+		const char *dir = getenv( "openQ4$Dir" );
+		if ( baseCopy.Length() > 0 && dir != NULL && baseCopy.Icmp( dir ) == 0 ) {
+			return "";
+		}
+	}
+#endif
 	return Posix_Cwd();
 }
 #endif

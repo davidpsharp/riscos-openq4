@@ -43,3 +43,6 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/renderer/tr_render.cpp, draw_common.cpp, draw_arb2.cpp, tr_local.h: riscos_gl_pass/riscos_gl_views for openQ4$GLStats' draws by view and pass, 2026-12-13.
 - src/game/Player.cpp: benchmarkViewSweep's end stops openQ4$Profile's sampling (riscos_prof_freeze), 2026-12-13.
 - src/bse/BSE_Effect.cpp: rvBSE::UpdateSegments compared the template count with mSegments.Size() (bytes, 16 for an empty list on 32-bit) instead of Num(): effects of 16 segments crashed (null rvSegment) on the Pi, 2026-12-13.
+- src/sys/sdl3/sdl3_backend.cpp, src/ui/UserInterface.cpp, src/ui/UserInterfaceRetained.cpp: in_riscosPointer (default 1): over the menus the desktop's pointer shows and the game's cursor isn't drawn (it moved only as often as a menu drew, 1-3 times a second while the main menu first animates on a Pi), 2026-12-13.
+- src/sys/posix/posix_main.cpp: Sys_DefaultCDPath is "" when openQ4$Base is openQ4$Dir (the retail paks were opened and checksummed twice; file system start 13 -> 7 s on a Pi), 2026-12-13.
+- src/framework/Common.cpp, riscos/compat/riscos_runtime.c, riscos_glstats.c: openQ4$Profile restarts at "Common Initialization Complete"; openQ4$ProfFreezeFps n stops it once 5 s run at n fps, 2026-12-13.
