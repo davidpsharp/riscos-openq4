@@ -4,8 +4,9 @@ Quake 4, played with [openQ4](https://github.com/themuffinator/openQ4) (open-sou
 game code for the retail game), ported to RISC OS 5. It draws with the GPU through RISC3D: on
 RoMac, RISC OS on Linux, or a Raspberry Pi 4 with V3DRender. Ported by David Sharp.
 
-Status: 0.1.4, a test release. It plays the single-player campaign: about 40 frames a second
-on RoMac and 15-30 on a Pi 4 (smaller textures, no shadows or post-process effects there).
+Status: 0.1.5, a test release. It plays the single-player campaign: about 40 frames a second
+on RoMac and 25-35 on a Pi 4 (smaller, compressed textures, no shadows or post-process effects
+there).
 
 Home page: https://davidsharp.com/riscos/openq4
 Contact (questions, bug reports): https://davidsharp.com/contact/
