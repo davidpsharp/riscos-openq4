@@ -221,6 +221,24 @@ static GLenum R_GLTextureTarget( textureType_t type ) {
 idImage::SubImageUpload
 ========================
 */
+/*
+========================
+R_GLHasTextureSwizzle
+
+Exported GL entry points do not imply texture swizzle support on a legacy desktop
+context. ES 3.0 has swizzles in core under its own version numbering; desktop
+contexts retain the actual-context gate. (RISC OS port: shared by SetTexParameters
+and SubImageUpload's bump-map fallback.)
+========================
+*/
+static bool R_GLHasTextureSwizzle() {
+	const bool esTextureSwizzle = glConfig.backendCaps.profile == RENDERER_CONTEXT_PROFILE_ES &&
+		glConfig.backendCaps.glVersion >= 3.0f;
+	return esTextureSwizzle || glConfig.backendCaps.glVersion >= 3.3f ||
+		GLCapabilityProbe_HasExtension( "GL_ARB_texture_swizzle" ) ||
+		GLCapabilityProbe_HasExtension( "GL_EXT_texture_swizzle" );
+}
+
 void idImage::SubImageUpload( int mipLevel, int x, int y, int z, int width, int height, const void * pic, int pixelPitch ) const {
 	renderImageOperation_t imageOperation( this, true, mipLevel, z, x == 0 && y == 0 ? width : 0, height );
 	if ( !imageOperation.Allowed() ) return;
@@ -289,6 +307,23 @@ void idImage::SubImageUpload( int mipLevel, int x, int y, int z, int width, int 
 	// silently does not happen, scrambling the 5/6/5 bit fields. Swap in software
 	// there instead.
 	const void *uploadPic = pic;
+	// RISC OS port: a bump map that is not RXGB gets Nx into alpha (Quake 4's interaction
+	// programs read it there) from a texture swizzle in SetTexParameters. A GL 2.1 context with
+	// no texture swizzle (RoMac's Apple GL, a Pi 4's V3D) skipped it, leaving alpha 255: every
+	// normal leant fully along the tangent, and the mirrored half of a face or body, whose
+	// tangent points the other way, went dark down the mirror line. Copy red to alpha here.
+	idTempArray<byte> bumpAlphaPic( (unsigned int)(
+		( !IsCompressed() && pic != NULL && opts.format == FMT_RGBA8 && usage == TD_BUMP
+			&& opts.colorFormat != CFM_NORMAL_DXT5 && !R_GLHasTextureSwizzle() && width > 0 && height > 0 )
+			? ( ( pixelPitch != 0 ? pixelPitch : width ) * ( height - 1 ) + width ) * 4 : 0 ) );
+	if ( bumpAlphaPic.Num() > 0 ) {
+		memcpy( bumpAlphaPic.Ptr(), pic, bumpAlphaPic.Num() );
+		byte *p = bumpAlphaPic.Ptr();
+		for ( unsigned int i = 0; i < bumpAlphaPic.Num(); i += 4 ) {
+			p[ i + 3 ] = p[ i + 0 ];
+		}
+		uploadPic = p;
+	}
 #if defined( OPENQ4_RENDERER_GLES_MODULE )
 	const int swapRowPixels = ( pixelPitch != 0 ) ? pixelPitch : width;
 	const int swapPixelCount =
@@ -399,11 +434,7 @@ void idImage::SetTexParameters() {
 	// Exported GL entry points do not imply texture swizzle support on a
 	// legacy desktop context. ES 3.0 has swizzles in core under its own
 	// version numbering; desktop contexts retain the actual-context gate.
-	const bool esTextureSwizzle = glConfig.backendCaps.profile == RENDERER_CONTEXT_PROFILE_ES &&
-		glConfig.backendCaps.glVersion >= 3.0f;
-	if ( esTextureSwizzle || glConfig.backendCaps.glVersion >= 3.3f ||
-		GLCapabilityProbe_HasExtension( "GL_ARB_texture_swizzle" ) ||
-		GLCapabilityProbe_HasExtension( "GL_EXT_texture_swizzle" ) ) {
+	if ( R_GLHasTextureSwizzle() ) {
 #if defined( OPENQ4_GL_SWIZZLED_LEGACY_FORMATS )
 	if ( opts.colorFormat == CFM_GREEN_ALPHA ) {
 		glTexParameteri( target, GL_TEXTURE_SWIZZLE_R, GL_ONE );

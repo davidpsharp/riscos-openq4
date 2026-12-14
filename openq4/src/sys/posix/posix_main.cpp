@@ -1273,6 +1273,9 @@ Posix_InitConsoleInput
 void Posix_InitConsoleInput( void ) {
 	struct termios tc;
 
+#ifdef __riscos__
+	in_tty.SetBool( false );	// RISC OS port: see Posix_ConsoleInput
+#endif
 	if ( in_tty.GetBool() ) {
 		if ( isatty( STDIN_FILENO ) != 1 ) {
 			Sys_Printf( "terminal support disabled: stdin is not a tty\n" );
@@ -1434,6 +1437,11 @@ Return NULL if a complete line is not ready.
 ================
 */
 char *Posix_ConsoleInput( void ) {
+#ifdef __riscos__
+	// RISC OS port: stdin is the desktop's keyboard buffer, so reading it here took key presses
+	// meant for the game (they went missing, then input stopped altogether); no terminal console
+	return NULL;
+#endif
 	if ( tty_enabled ) {
 		int		ret;
 		char	key;

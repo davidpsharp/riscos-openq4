@@ -206,15 +206,21 @@ fell in the intro cutscene, at a point that depended on the build's speed. It no
 - Next: fewer state calls per draw (redundant binds/pointers, as the glActiveTexture filter);
   ETC2/EAC for bump maps (needs the shader to rebuild Z); higher texture limits now there's memory.
 
-### Faces split down the middle (2026-12-13, open)
-On a Pi 4 (socrates), Medic Anderson's face and body are lit differently either side of the
-model's mirror line: one half darker, with a hard vertical edge through the forehead and nose.
-Reproduce: `+exec faces.cfg +map game/airdefense1` with `bind F6 "spawn char_marine_npc_anderson_airdefense"`,
-Return to continue, walk forward ~25 key presses, F6 (he spawns in front, facing the camera).
-Ruled out (no change): NEON skinning (openQ4$NEON 0), texture sizes (image_downSize*Limit 512,
-live reload), the GL corridor (openQ4$GLCorridor 1), r_useNewSkinning, r_useDeferredTangents,
-r_deriveBiTangents. Still there with r_skipBump 1, so the vertex normals/tangents of one half
-differ, not the normal map. Anderson's head material uses unSmoothedTangents; the face's mirror
-line is the texture's left edge (u = 0). Not yet: RoMac comparison (if RoMac shows it, it is in
-the generic engine, perhaps 32-bit like the effects crash; if not, Pi GPU/Mesa), ETC2 off
-(the run lost Anderson), r_showTangentSpace.
+### Faces split down the middle (fixed 0.1.9, 2026-12-14)
+On a Pi 4, faces and bodies (Medic Anderson, Sgt Morris, the briefing) were lit differently either
+side of the model's mirror line: one half darker, a hard vertical edge through forehead and nose.
+Cause: Quake 4's interaction programs (interaction.vfp, and simpleinteraction.vfp, which the GL 2.1
+corridor uses) read the bump map's X from alpha (RXGB, as Quake 4's own precompressed bump maps are
+stored). The Pi config builds bump maps from the TGAs (image_usePrecompressedTextures 0), as RGBA
+with X in red and alpha 255; openQ4 puts red into alpha with a texture swizzle, which a GL 2.1
+context without GL_ARB_texture_swizzle (RoMac's Apple GL, the Pi's V3D) skipped. Every normal then
+leant fully along +tangent, and the mirrored half (tangent reversed) went dark. r_skipBump didn't
+help because _flat (128,128,255,255) has the same alpha. Fix: gl_Image.cpp copies red to alpha on
+upload when there is no swizzle. RoMac with its default settings uses the RXGB DDS files, so it only
+showed the split with the Pi's texture settings; vertex normals and tangents were fine (dumped and
+checked orthonormal on both halves).
+Reproduce/check: a cfg with `bind F6 "spawn char_marine_npc_anderson_airdefense"`, F7 "notarget; god",
+`+exec faces.cfg +map game/airdefense1`, Return, ~25 Up, F6, ~14 Up (he stands in front, behind the
+slope); the light there flickers, so take several screenshots.
+Also found: the terminal console read stdin, which on RISC OS is the keyboard buffer, taking the
+test's (and players') key presses until input stopped ("dropping sequence" flooding stdout); off in 0.1.9.
