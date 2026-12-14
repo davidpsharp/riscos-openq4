@@ -238,3 +238,8 @@ an overlay). !Run, !Help and PackMan's Depends want !MesaLibs 20.3.5-28.
 - Still to try: whether patch 10 and openQ4$EGLInterval 0 are still needed on a Pi with this SDL.
 - Plato's own run of 0.1.9 from PackMan (same day): pan 31.9 fps, play at the start ~31, briefing
   cutscene 35-38, busiest cutscenes 19-23; faces in the briefing even.
+- RoMac with !MesaLibs 20.3.5-28 (our RoMac had an 18 Nov one; replaced from Andy's release zip, with
+  filetypes from the zip's ARC0 fields as user.RISC_OS.LoadExec xattrs), EGL$Stats 1: every swap
+  plotted (125 of 125 per 5 s), but capped at exactly 25 a second: pan 21.7 fps with the panel,
+  25.4 without (back end 25 ms a frame, was 11-12 at ~40 fps). 0.1.9's binary (old SDL) on -28 does
+  the same, so the cap comes with -28 or RoMac's window plot, not the SDL change. Reported to rol-run.
