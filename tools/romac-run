@@ -22,7 +22,7 @@ case "${1:-status}" in
 start)
 	if running; then echo "already running (pid $(cat "$pidf"))"; exit 0; fi
 	[ "$2" = --window ] || export RUNWAY_NO_WINDOW=1
-	export ROMAC_RESOURCES="$app/Resources" ROMAC_DATA="$data" ROMAC_BIN="$app/MacOS/RoMac"
+	export ROMAC_RESOURCES="$app/Resources" ROMAC_DATA="$data" ROMAC_BIN="${ROMAC_BIN:-$app/MacOS/RoMac}"
 	export RUNWAY_PROTECT=on
 	nohup "$app/Resources/romac" >"$log" 2>&1 &
 	echo $! > "$pidf"

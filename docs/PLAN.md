@@ -243,3 +243,9 @@ an overlay). !Run, !Help and PackMan's Depends want !MesaLibs 20.3.5-28.
   plotted (125 of 125 per 5 s), but capped at exactly 25 a second: pan 21.7 fps with the panel,
   25.4 without (back end 25 ms a frame, was 11-12 at ~40 fps). 0.1.9's binary (old SDL) on -28 does
   the same, so the cap comes with -28 or RoMac's window plot, not the SDL change. Reported to rol-run.
+- The 25 cap, later the same evening (Mac quiet): frames exactly 40 ms (two 50 Hz vsyncs), so EGL
+  waits for a vsync on every swap although openQ4 logs "SDL3: swap interval set to 0". RoMac's HAL
+  counter is fine (rol-run). `*Set EGL$SwapInterval 0`: pan 24.8 -> 38.0 fps, frames 19-27 ms, all
+  plotted (~210 per 5 s). SDL_RISCOS_GL_OVERLAY 0: no change. In 040172a's EGL_SwapWindow the interval
+  is 1 when ovl != 0 or gl_swap_interval > 0; which one holds on RoMac is with rol-run.
+  tools/romac-run takes ROMAC_BIN (another engine, e.g. rol-run's runway with RUNWAY_SVC_COUNTS=1).
