@@ -9,7 +9,8 @@
 top=$(cd "$(dirname "$0")/.." && pwd); cd "$top"
 export RO_RUN_TARGET=${RO_RUN_TARGET:-pi4-socrates}
 B=${BENCH:-q4bench}
-tools/rr put tools/bench/$B.cfg "openQ4.!openQ4.q4base.$B/cfg" >/dev/null 2>&1 ||
+R=${Q4_APP:-'openQ4.!openQ4'}   # see tools/q4pi
+tools/rr put tools/bench/$B.cfg "$R.q4base.$B/cfg" >/dev/null 2>&1 ||
   { echo "can't put q4bench.cfg"; exit 1; }
 tools/rr reboot >/dev/null 2>&1; tools/rr cmd 'WimpMode X1024 Y768 C16M' >/dev/null 2>&1
 tools/rr cmd 'Set RISC3D$HUD off' >/dev/null 2>&1
@@ -23,7 +24,7 @@ while kill -0 $p 2>/dev/null; do
   [ "$B" = q4bench ] && grep -q "benchmarkViewSweep: complete" $L 2>/dev/null && { kill $p 2>/dev/null; break; }
 done
 wait $p 2>/dev/null
-tools/rr get 'openQ4.!openQ4.stdout' $L >/dev/null 2>&1
+tools/rr get "$R.stdout" $L >/dev/null 2>&1
 tools/rr quit openQ4 >/dev/null 2>&1
 grep -i "refused\|Sys_Error" $L build/pi-logs/stderr 2>/dev/null | head -3
 LC_ALL=C awk '/benchmarkViewSweep: start/ {on=1; next} /benchmarkViewSweep: complete/ {on=0} on && /^frame:/' $L > $L.sweep

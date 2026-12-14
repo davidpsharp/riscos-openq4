@@ -9,7 +9,9 @@ top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
 export RO_RUN_TARGET=${RO_RUN_TARGET:-pi4-socrates}
 RR=tools/rr
-R='openQ4.!openQ4'
+# Q4_APP: the app to run (default the synced copy, openQ4.!openQ4 under $.code; an absolute
+# path such as 'SDFS::RISCOSpi.$.Apps.Games.!openQ4' runs PackMan's copy; use -n with it)
+R=${Q4_APP:-'openQ4.!openQ4'}
 L=build/pi-logs; mkdir -p $L
 deploy=1
 [ "$1" = "-n" ] && { deploy=0; shift; }
@@ -25,7 +27,8 @@ fi
 # the disc's root, from where Rorth lives (!Boot.Choices...!Rorth on socrates, $.!Rorth on plato)
 dir=$($RR info 2>/dev/null | awk '/^dir:/{print $2}' | sed 's/\.\$\..*/.$/')
 $RR cmd "Set openQ4$NoErrorBox 1" >/dev/null 2>&1   # no fatal-error box to block the run
-$RR launch "Run $dir.code.openQ4.!openQ4.!Run $*" 2>&1 | tail -1
+case "$R" in *::*|*:\$*) A="$R";; *) A="$dir.code.$R";; esac
+$RR launch "Run $A.!Run $*" 2>&1 | tail -1
 STALL=${STALL:-90}; MAX=${MAX:-900}
 t=0; last=0; still=0
 while [ $t -lt $MAX ]; do
