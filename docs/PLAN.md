@@ -249,3 +249,12 @@ an overlay). !Run, !Help and PackMan's Depends want !MesaLibs 20.3.5-28.
   plotted (~210 per 5 s). SDL_RISCOS_GL_OVERLAY 0: no change. In 040172a's EGL_SwapWindow the interval
   is 1 when ovl != 0 or gl_swap_interval > 0; which one holds on RoMac is with rol-run.
   tools/romac-run takes ROMAC_BIN (another engine, e.g. rol-run's runway with RUNWAY_SVC_COUNTS=1).
+
+### 0.1.11: the new SDL actually linked (2026-12-14)
+0.1.10's game still had the 22 Nov SDL: the SDL3 shim keeps its own renamed copy of libSDL2.a
+(build/riscos-sdl3shim, made by riscos/sdl3shim/build.sh), and only SDL had been rebuilt. Found with
+a temporary log line in EGL_SwapWindow that never printed. riscos/sdl2/build.sh now rebuilds the shim.
+With 040172a really in: every swap "ovl 0 gl_swap_interval 0 -> eglSwapInterval 0".
+- RoMac (MesaLibs -28, window): pan 24.8 -> 38.3 fps, frames 17-23 ms, all plotted (~215 per 5 s).
+  The 40 ms frames were the old SDL's interval 1 at RoMac's 50 Hz, not RoMac or Mesa.
+- socrates: pan 36.0 fps, 37.7 presents a second (was 28.9): every frame now shown.

@@ -3,7 +3,7 @@
 # Builds SDL 2.32.10 for RISC OS: upstream's source, riscos-mesa's RISC OS overlay
 # (overlay/, a copy: see overlay/SOURCE) and then this port's own fixes (patches/,
 # which should go to riscos-mesa in time). Run inside the openq4-riscos image:
-#   riscos/sdk.sh riscos/sdl2/build.sh
+#   riscos/sdk.sh riscos/sdl2/build.sh   (then rebuilds the SDL3 shim, which copies it; relink after)
 # The library and headers go in build/riscos-sdl2/stage, which
 # riscos/cmake/SDL2 uses instead of the devkit's libSDL2.a when it's there.
 # Configured as riscos-mesa's build/build-sdl2.sh does it (with GL through OSMesa and
@@ -55,3 +55,4 @@ fi
 make -C $B/build -j"$(nproc)" >/dev/null
 make -C $B/build install >/dev/null
 ls -l $STAGE/lib/libSDL2.a
+riscos/sdl3shim/build.sh   # the shim carries its own renamed copy of this libSDL2.a
