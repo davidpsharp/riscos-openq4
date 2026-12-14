@@ -1,9 +1,11 @@
---- a/src/video/riscos/SDL_riscosopengl.c	2026-12-12 04:55:13
-+++ b/src/video/riscos/SDL_riscosopengl.c	2026-12-12 04:55:13
-@@ -572,7 +572,12 @@
-        A held frame is shown as the surface is when the event loop gets to
-        it, so a program that pumps events after starting to draw its next
-        frame can have that partly drawn frame shown until it swaps. */
+RISC OS port, copyright David Sharp 2026. GPL-3.0 (see openq4/LICENSE).
+
+--- a/src/video/riscos/SDL_riscosopengl.c
++++ b/src/video/riscos/SDL_riscosopengl.c
+@@ -611,7 +611,12 @@
+             return 0;
+         }
+     }
 -    if (SDL_ThreadID() == vdata->main_thread && eglSwapWouldWaitRISCOS(gl_dpy, data->egl_surface)) {
 +    /* openQ4 port: with the program's swap interval 0, never hold a frame. A held frame is
 +       replaced by the next swap unless the event loop shows it first, and in a game that pumps

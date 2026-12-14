@@ -1,21 +1,20 @@
-RISC OS port, copyright David Sharp 2026, GPL 2
+RISC OS port, copyright David Sharp 2026. GPL-3.0 (see openq4/LICENSE).
+Rewritten by riscos-quake3 for Andy Youll's Info window (riscos-mesa 040172a).
 
 --- a/src/video/riscos/SDL_riscosevents.c
 +++ b/src/video/riscos/SDL_riscosevents.c
-@@ -790,6 +790,7 @@
- static int riscos_menu_items[3];        /* item number -> RISCOS_MENU_* */
+@@ -922,6 +922,7 @@ RISCOS_MenuTicks(void)
+ }
  static int riscos_info_window = -1;
  static int riscos_info_task;            /* the task it belongs to */
 +static int riscos_info_link = -1;       /* its Website field's icon, or -1 */
  
  typedef struct RISCOS_InfoIcon
  {
-@@ -815,17 +816,94 @@
-     if (_kernel_swi(OS_File, &regs, &regs) != NULL || regs.r[0] == 0)
-         return NULL;
+@@ -949,6 +950,82 @@ RISCOS_HelpPath(void)
      return path;
-+}
-+
+ }
+ 
 +/* 2026: an Info field's value: the hint, but the website without its
 +   "https://", so that it fits. */
 +static const char *
@@ -60,8 +59,8 @@ RISC OS port, copyright David Sharp 2026, GPL 2
 +    regs.r[1] = (int)&message;
 +    regs.r[2] = 0;                      /* to every task */
 +    _kernel_swi(Wimp_SendMessage, &regs, &regs);
- }
- 
++}
++
 +static void
 +RISCOS_WebsiteNotTaken(void)
 +{
@@ -93,23 +92,27 @@ RISC OS port, copyright David Sharp 2026, GPL 2
 +}
 +
  /* "About this program", laid out as Edit's progInfo template: labels on
-    the left, the values in sunken fields beside them. */
+    the left, the values in sunken fields beside them. Made again when the
+    menu opens if a value has changed (a hint set after the first time). */
+@@ -957,11 +1034,12 @@ RISCOS_HelpPath(void)
  static int
  RISCOS_InfoWindow(int task)
  {
 -    static const char *labels[5] = { "Name", "Purpose", "Author", "Ported by", "Version" };
 -    static const char *hints[5] = { NULL, "SDL_RISCOS_APP_PURPOSE", "SDL_RISCOS_APP_AUTHOR",
 -                                    "SDL_RISCOS_APP_PORTED_BY", "SDL_RISCOS_APP_VERSION" };
--    static char values[5][64];
+-    static char values[5][RISCOS_INFO_VALUE];
+-    char now[5][RISCOS_INFO_VALUE];
 +    static const char *labels[6] = { "Name", "Purpose", "Author", "Ported by", "Version", "Website" };
 +    static const char *hints[6] = { NULL, "SDL_RISCOS_APP_PURPOSE", "SDL_RISCOS_APP_AUTHOR",
 +                                    "SDL_RISCOS_APP_PORTED_BY", "SDL_RISCOS_APP_VERSION",
 +                                    "SDL_RISCOS_APP_WEBSITE" };
-+    static char values[6][64];
++    static char values[6][RISCOS_INFO_VALUE];
++    char now[6][RISCOS_INFO_VALUE];
      static const char title[] = "About this program";
      static const char field_valid[] = "R2";
      static struct {
-@@ -843,7 +921,7 @@
+@@ -979,15 +1057,15 @@ RISCOS_InfoWindow(int task)
          const char *title_validation;
          int title_length;
          int icon_count;
@@ -118,39 +121,46 @@ RISC OS port, copyright David Sharp 2026, GPL 2
      } block;
      static const unsigned char colours[8] = { 7, 2, 7, 1, 12, 14, 12, 0 };
      _kernel_swi_regs regs;
-@@ -855,13 +933,14 @@
-     SDL_memset(&block, 0, sizeof(block));
-     /* the fields are as wide as the longest value (16 OS units a character
-        in the desktop font, and a margin) */
+     int i, rows = 0, h, w = 476, max_w;
+ 
+     SDL_memset(now, 0, sizeof(now));    /* compared whole with values */
 -    for (i = 0; i < 5; i++) {
 -        const char *v = i == 0 ? RISCOS_AppName() : SDL_GetHint(hints[i]);
 +    for (i = 0; i < 6; i++) {
 +        const char *v = i == 0 ? RISCOS_AppName() : RISCOS_InfoValue(hints[i]);
-         if (v)
-             w = SDL_max(w, 16 * (int)SDL_strlen(v) + 48);
+         SDL_strlcpy(now[i], v ? v : "", sizeof(now[i]));
      }
+     if (riscos_info_window != -1 && riscos_info_task == task) {
+@@ -1004,12 +1082,13 @@ RISCOS_InfoWindow(int task)
+        character in the desktop font, and a margin), but no wider than
+        RISCOS_INFO_MAX_W or the screen less the labels and a margin: a
+        longer value is cut off at the field's edge */
+-    for (i = 0; i < 5; i++)
++    for (i = 0; i < 6; i++)
+         w = SDL_max(w, 16 * (int)SDL_strlen(values[i]) + 48);
+     max_w = SDL_min(RISCOS_INFO_MAX_W,
+                     ((RISCOS_ModeVar(11) + 1) << RISCOS_ModeVar(4)) - 192 - 128);
+     w = SDL_min(w, SDL_max(476, max_w));
 -    for (i = 0; i < 5; i++) {
--        const char *v = i == 0 ? RISCOS_AppName() : SDL_GetHint(hints[i]);
 +    riscos_info_link = -1;
 +    for (i = 0; i < 6; i++) {
-+        const char *v = i == 0 ? RISCOS_AppName() : RISCOS_InfoValue(hints[i]);
          int top = -4 - 60 * rows;
-         if (!v || !*v)
+         if (!values[i][0])
              continue;
-@@ -869,6 +948,12 @@
-         block.icons[2 * rows].x0 = 184; block.icons[2 * rows].y0 = top - 52;
-         block.icons[2 * rows].x1 = 184 + w; block.icons[2 * rows].y1 = top;
+@@ -1018,6 +1097,12 @@ RISCOS_InfoWindow(int task)
          block.icons[2 * rows].flags = 0x1700613D;  /* text, border, filled, indirected, centred */
+         if (16 * (int)SDL_strlen(values[i]) + 48 > w)
+             block.icons[2 * rows].flags &= ~0x8;   /* cut off: left aligned, so its start shows */
 +        if (i == 5) {
 +            /* 2026: the Website field is a link: dark blue, and a click
 +               (button type 3) reports it */
-+            block.icons[2 * rows].flags = 0x1800313D;
++            block.icons[2 * rows].flags = (block.icons[2 * rows].flags & ~0xFF00F000) | 0x18003000;
 +            riscos_info_link = 2 * rows;
 +        }
          block.icons[2 * rows].buffer = values[i];
          block.icons[2 * rows].validation = field_valid;
          block.icons[2 * rows].length = (int)SDL_strlen(values[i]) + 1;
-@@ -1031,6 +1116,12 @@
+@@ -1210,6 +1295,12 @@ RISCOS_WimpHandleEvent(_THIS, int reason, RISCOS_PollBlock *event)
                 brings it back to the front, as in RDPClient */
              if (driverdata->full_window)
                  RISCOS_WimpToFront(driverdata);
@@ -163,25 +173,25 @@ RISC OS port, copyright David Sharp 2026, GPL 2
          } else if (event->click.window == -2 && event->click.icon == driverdata->iconbar_icon) {
              if (event->click.buttons & 2) {
                  RISCOS_IconbarMenu(_this, event->click.x);
-@@ -1072,6 +1163,10 @@
-     case 17: /* User_Message */
+@@ -1252,6 +1343,10 @@ RISCOS_WimpHandleEvent(_THIS, int reason, RISCOS_PollBlock *event)
      case 18: /* User_Message_Recorded */
          RISCOS_WimpMessage(_this, &event->message);
-+        break;
+         break;
 +    case 19: /* User_Message_Acknowledge: a message of ours came back unclaimed */
 +        if (event->message.action == RISCOS_MESSAGE_URL)
 +            RISCOS_WebsiteNotTaken();
-         break;
++        break;
      default:
          break;
+     }
 --- a/src/video/riscos/SDL_riscoswindow.c
 +++ b/src/video/riscos/SDL_riscoswindow.c
 @@ -46,7 +46,8 @@
  
  /* Messages we want besides Message_Quit, which every task gets:
     Message_PreQuit and Message_ModeChange (see SDL_riscosevents.c). */
--static const int riscos_wimp_messages[] = { 8 /* Message_PreQuit */, 0x400C1 /* Message_ModeChange */, 0 };
-+static const int riscos_wimp_messages[] = { 8 /* Message_PreQuit */, 0x400C1 /* Message_ModeChange */,
+-static const int riscos_wimp_messages[] = { 3 /* Message_DataLoad */, 8 /* Message_PreQuit */, 0x400C1 /* Message_ModeChange */, 0 };
++static const int riscos_wimp_messages[] = { 3 /* Message_DataLoad */, 8 /* Message_PreQuit */, 0x400C1 /* Message_ModeChange */,
 +                                             0x4AF80 /* Message_URL, for the Info window's link */, 0 };
  
  /* 2026: the program's own name (task name, icon bar menu title) and icon

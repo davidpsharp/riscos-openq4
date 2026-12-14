@@ -9,7 +9,7 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
  
    This software is provided 'as-is', without any express or implied
    warranty.  In no event will the authors be held liable for any damages
-@@ -20,19 +20,117 @@
+@@ -20,19 +20,144 @@
  */
  #include "../../SDL_internal.h"
  
@@ -18,6 +18,7 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
  
  #include "../../events/SDL_events_c.h"
 +#include "../../events/SDL_windowevents_c.h"
++#include "../../events/SDL_dropevents_c.h"
  
 +#include "SDL.h"
  #include "SDL_log.h"
@@ -113,6 +114,32 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +        RISCOS_DesktopModeChanged(_this);        /* SDL's desktop display mode */
 +        RISCOS_WindowModeChanged(_this);         /* the window fits the new mode */
 +        break;
++    case 3:  /* Message_DataLoad: a file dropped on a window or the icon bar icon */
++        /* data: window (-2: the icon bar), icon, x, y, estimated size, file type, then
++           the file's name. Files only: a directory (&1000) or application (&2000) isn't
++           taken, so the Filer leaves it alone; nor is anything while the program has
++           turned SDL_DROPFILE off. SDL_DROPFILE has the RISC OS name, as given, and the
++           window it was dropped on (NULL for the icon bar). Not handled yet: a drag
++           from another program's save box (Message_DataSave, which needs the
++           <Wimp$Scrap> exchange). */
++        if (message->data[5] != 0x1000 && message->data[5] != 0x2000 &&
++            SDL_GetEventState(SDL_DROPFILE) == SDL_ENABLE) {
++            SDL_VideoData *driverdata = (SDL_VideoData *) _this->driverdata;
++            SDL_Window *target = NULL;
++            char file[236];
++            if (message->data[0] != -2 && message->data[0] == driverdata->wimp_window)
++                target = driverdata->wimp_sdl_window;
++            SDL_strlcpy(file, (const char *)&message->data[6], sizeof(file));
++            message->your_ref = message->my_ref;
++            message->action = 4;                     /* Message_DataLoadAck */
++            regs.r[0] = 17;                          /* User_Message */
++            regs.r[1] = (int)message;
++            regs.r[2] = message->sender;
++            _kernel_swi(Wimp_SendMessage, &regs, &regs);
++            SDL_SendDropFile(target, file);
++            SDL_SendDropComplete(target);
++        }
++        break;
 +    case 0:  /* Message_Quit */
 +        riscos_quit.shutdown_pending = SDL_FALSE;
 +        riscos_quit.quit_received = SDL_TRUE;
@@ -129,7 +156,7 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
  {
      SDL_Scancode scancode = SDL_SCANCODE_UNKNOWN;
  
-@@ -49,23 +147,84 @@ static SDL_Scancode SDL_RISCOS_translate_keycode(int keycode)
+@@ -49,23 +174,84 @@ static SDL_Scancode SDL_RISCOS_translate_keycode(int keycode)
      return scancode;
  }
  
@@ -216,7 +243,7 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
      while (key < 0xff) {
          key = _kernel_osbyte(121, key + 1, 0) & 0xff;
          switch (key) {
-@@ -82,20 +241,48 @@ void RISCOS_PollKeyboard(_THIS)
+@@ -82,20 +268,48 @@ void RISCOS_PollKeyboard(_THIS)
              break;
  
          default:
@@ -268,7 +295,7 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
  }
  
  static const Uint8 mouse_button_map[] = {
-@@ -109,49 +296,440 @@ static const Uint8 mouse_button_map[] = {
+@@ -109,49 +323,465 @@ static const Uint8 mouse_button_map[] = {
      SDL_BUTTON_X2 + 3
  };
  
@@ -321,7 +348,7 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +
 +static void
 +RISCOS_RestoreMouseBox(void)
-+{
+ {
 +    if (riscos_box_raised) {
 +        RISCOS_WriteMouseBox(0);
 +        riscos_box_raised = 0;
@@ -479,23 +506,41 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +    return 0;
 +}
 +
++/* 2026: where relative mode holds the pointer: the window's middle, on
++   the whole screen pixel OS_Word 21 really puts it on. (Off a pixel, every
++   poll read the half pixel between as a move: the view drifted with the
++   mouse still. David Sharp, dhewm3 on a Pi 4.) */
++static void
++RISCOS_RelativeCentre(_THIS, SDL_Window *window, const RISCOS_PointerMap *m, int *cx, int *cy)
++{
++    SDL_VideoData *vdata = (SDL_VideoData *)_this->driverdata;
++    RISCOS_WindowToScreen(_this, window, m, window->w / 2, window->h / 2, cx, cy);
++    *cx &= ~((1 << vdata->xeig) - 1);
++    *cy &= ~((1 << vdata->yeig) - 1);
++}
++
 +void
 +RISCOS_CentrePointer(_THIS, SDL_Window *window)
 +{
 +    RISCOS_PointerMap m;
 +    int osx, osy;
 +    if (window && RISCOS_GetPointerMap(_this, window, &m)) {
-+        RISCOS_WindowToScreen(_this, window, &m, window->w / 2, window->h / 2, &osx, &osy);
++        RISCOS_RelativeCentre(_this, window, &m, &osx, &osy);
 +        RISCOS_SetPointerPosition(osx, osy);
 +    }
 +}
 +
 +/* 2026: relative mouse mode (mouse look in first person games): the
 +   pointer is kept in the middle of the window. Each poll reports how far
-+   it has moved from there, in window pixels (fractions carried over to
-+   the next poll, so slow movements over a stretched picture aren't lost),
-+   and puts it back. Not while another task has the input focus: the
-+   pointer is the desktop's then. Returns SDL_TRUE if it took the motion. */
++   it has moved from there in screen pixels, as other systems report a
++   mouse's own movement: not scaled to the window's pixels, so a game
++   turns as fast at any window scale or render size (a 300 line render
++   size full screen turned it at under half speed: David Sharp). Then it
++   puts the pointer back. Not while another task has the input focus: the
++   pointer is the desktop's then, and where it is when relative mode
++   takes it again isn't a move (rel_discard; likewise after the mode
++   starts and after a screen mode change: that turned the view at the
++   start of play). Returns SDL_TRUE if it took the motion. */
 +static SDL_bool
 +RISCOS_PollRelativeMotion(_THIS, SDL_Window *window, int osx, int osy)
 +{
@@ -504,19 +549,26 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +    int cx, cy, dx, dy;
 +
 +    if (!vdata->relative_mouse || !window || (RISCOS_IsWindowed(vdata) && !vdata->has_caret) ||
-+        !RISCOS_GetPointerMap(_this, window, &m))
++        !RISCOS_GetPointerMap(_this, window, &m)) {
++        vdata->rel_discard = SDL_TRUE;
 +        return SDL_FALSE;
-+    RISCOS_WindowToScreen(_this, window, &m, window->w / 2, window->h / 2, &cx, &cy);
-+    /* screen pixels moved (y up on the screen, down in SDL) times the
-+       window's size, divided by the screen pixels it covers */
-+    vdata->rel_rest_x += ((osx - cx) / (1 << vdata->xeig)) * window->w;
-+    vdata->rel_rest_y += ((cy - osy) / (1 << vdata->yeig)) * window->h;
-+    dx = vdata->rel_rest_x / m.sw;
-+    dy = vdata->rel_rest_y / m.sh;
-+    vdata->rel_rest_x -= dx * m.sw;
-+    vdata->rel_rest_y -= dy * m.sh;
-+    if (dx != 0 || dy != 0)
-+        SDL_SendMouseMotion(window, SDL_GetMouse()->mouseID, 1, dx, dy);
++    }
++    RISCOS_RelativeCentre(_this, window, &m, &cx, &cy);
++    if (vdata->rel_discard) {
++        vdata->rel_discard = SDL_FALSE;
++        vdata->rel_rest_x = vdata->rel_rest_y = 0;
++    } else {
++        /* OS units moved (y up on the screen, down in SDL), sent as whole
++           screen pixels, the rest carried over */
++        vdata->rel_rest_x += osx - cx;
++        vdata->rel_rest_y += cy - osy;
++        dx = vdata->rel_rest_x / (1 << vdata->xeig);
++        dy = vdata->rel_rest_y / (1 << vdata->yeig);
++        vdata->rel_rest_x -= dx * (1 << vdata->xeig);
++        vdata->rel_rest_y -= dy * (1 << vdata->yeig);
++        if (dx != 0 || dy != 0)
++            SDL_SendMouseMotion(window, SDL_GetMouse()->mouseID, 1, dx, dy);
++    }
 +    if (osx != cx || osy != cy)
 +        RISCOS_SetPointerPosition(cx, cy);
 +    return SDL_TRUE;
@@ -533,10 +585,9 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +/* 2026: mouse handling for a Wimp window. */
 +static void
 +RISCOS_PollMouseWindowed(_THIS)
- {
-     SDL_VideoData *driverdata = (SDL_VideoData *)_this->driverdata;
-     SDL_Mouse *mouse = SDL_GetMouse();
--    SDL_Rect rect;
++{
++    SDL_VideoData *driverdata = (SDL_VideoData *)_this->driverdata;
++    SDL_Mouse *mouse = SDL_GetMouse();
 +    SDL_Window *window = driverdata->wimp_sdl_window;
 +    int xeig = driverdata->xeig, yeig = driverdata->yeig;
 +    RISCOS_PointerMap map;
@@ -644,8 +695,9 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +       mouse->focus, so that once the pointer has touched a screen edge and
 +       SDL has dropped the focus, it gets it back; convert OS units with the
 +       real eigen factors instead of assuming 2 OS units per pixel. */
-+    SDL_VideoData *driverdata = (SDL_VideoData *)_this->driverdata;
-+    SDL_Mouse *mouse = SDL_GetMouse();
+     SDL_VideoData *driverdata = (SDL_VideoData *)_this->driverdata;
+     SDL_Mouse *mouse = SDL_GetMouse();
+-    SDL_Rect rect;
 +    SDL_Window *window = _this->windows ? _this->windows : mouse->focus;
 +    RISCOS_PointerMap map;
      _kernel_swi_regs regs;
@@ -724,38 +776,364 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
  
      _kernel_swi(OS_Mouse, &regs, &regs);
      driverdata->last_mouse_buttons = regs.r[2];
-@@ -162,13 +740,354 @@ int RISCOS_InitEvents(_THIS)
+@@ -162,13 +792,722 @@ int RISCOS_InitEvents(_THIS)
      return 0;
  }
  
 -void RISCOS_PumpEvents(_THIS)
-+/* Icon bar menu: just "Quit". A Wimp menu block (header + one item). It
-+   stays static: the Wimp reads it for as long as the menu is open. */
-+static int riscos_iconbar_menu[7 + 6] = {
-+    0, 0, 0,                       /* title, filled in below */
-+    0x00070207,                    /* title fg 7, bg 2, work fg 7, bg 0 */
-+    160, 44, 0,                    /* width, height, gap */
-+    0x80, -1, 0x07000021, 0, 0, 0  /* last item: "Quit" */
-+};
++/* Icon bar menu: Info (leading to "About this program"), Help (if the
++   application has a !Help) and Quit, as in Edit and the other standard
++   applications. The Info window shows the program's name and, where the
++   program has set them with SDL_SetHint before making its window (a RISC
++   OS system variable of the same name isn't seen), the hints
++   SDL_RISCOS_APP_PURPOSE, SDL_RISCOS_APP_AUTHOR, SDL_RISCOS_APP_PORTED_BY
++   and SDL_RISCOS_APP_VERSION. The blocks stay static: the Wimp reads them
++   for as long as the menu is open. */
++enum { RISCOS_MENU_INFO, RISCOS_MENU_HELP, RISCOS_MENU_QUIT, RISCOS_MENU_OPTION };
++
++/* 2026: options with a tick, between Help and Quit, from the hint (or
++   system variable) SDL_RISCOS_MENU_OPTIONS: "Label=Variable;..." (at most
++   4). Each is ticked while its system variable is "on"; choosing it sets
++   the variable to "off" or "on", for the program to read. */
++#define RISCOS_MENU_OPTIONS_MAX 4
++static char riscos_option_label[RISCOS_MENU_OPTIONS_MAX][12];
++static char riscos_option_var[RISCOS_MENU_OPTIONS_MAX][48];
++static int riscos_options;
++
++static int riscos_iconbar_menu[7 + (3 + RISCOS_MENU_OPTIONS_MAX) * 6];
++static int riscos_menu_items[3 + RISCOS_MENU_OPTIONS_MAX];  /* item number -> RISCOS_MENU_* */
++static int riscos_menu_count;
++
++/* A system variable's value (OS_ReadVarVal, macros expanded): 0, or -1
++   if unset. Through SWIs rather than _kernel_getenv, _kernel_setenv and
++   _kernel_oscli: !MesaLibs' libSDL2 may only use the UnixLib functions it
++   used in 20.3.5-19j (build/build-shared.sh), and those three are new. */
++static int
++RISCOS_ReadVar(const char *name, char *buf, int size)
++{
++    _kernel_swi_regs regs;
++    regs.r[0] = (int)name;
++    regs.r[1] = (int)buf;
++    regs.r[2] = size - 1;
++    regs.r[3] = 0;
++    regs.r[4] = 3;                      /* expanded to a string */
++    if (_kernel_swi(OS_ReadVarVal, &regs, &regs) != NULL)
++        return -1;
++    buf[regs.r[2]] = 0;
++    return 0;
++}
 +
 +static void
-+RISCOS_IconbarMenu(int x)
++RISCOS_SetVar(const char *name, const char *value)
 +{
++    _kernel_swi_regs regs;
++    regs.r[0] = (int)name;
++    regs.r[1] = (int)value;
++    regs.r[2] = (int)SDL_strlen(value);
++    regs.r[3] = 0;
++    regs.r[4] = 4;                      /* a literal string */
++    _kernel_swi(OS_SetVarVal, &regs, &regs);
++}
++
++/* A system variable's whole value, however long, in memory from SDL_malloc
++   (for the caller to SDL_free); NULL if unset. */
++static char *
++RISCOS_ReadVarAlloc(const char *name)
++{
++    int size;
++    for (size = 256; size <= 65536; size *= 2) {
++        _kernel_swi_regs regs;
++        _kernel_oserror *e;
++        char *buf = (char *)SDL_malloc(size);
++        if (!buf)
++            return NULL;
++        regs.r[0] = (int)name;
++        regs.r[1] = (int)buf;
++        regs.r[2] = size - 1;
++        regs.r[3] = 0;
++        regs.r[4] = 3;                  /* expanded to a string */
++        e = _kernel_swi(OS_ReadVarVal, &regs, &regs);
++        if (e == NULL) {
++            buf[regs.r[2]] = 0;
++            return buf;
++        }
++        SDL_free(buf);
++        if (e->errnum != 0x1E4)         /* anything but "Buffer overflow" */
++            return NULL;
++    }
++    return NULL;
++}
++
++static void
++RISCOS_ReadMenuOptions(void)
++{
++    char *list, *p, *next;
++    const char *hint = SDL_GetHint("SDL_RISCOS_MENU_OPTIONS");
++    riscos_options = 0;
++    list = hint ? SDL_strdup(hint) : RISCOS_ReadVarAlloc("SDL_RISCOS_MENU_OPTIONS");
++    if (!list)
++        return;
++    for (p = list; p && *p && riscos_options < RISCOS_MENU_OPTIONS_MAX; p = next) {
++        char *eq;
++        next = SDL_strchr(p, ';');
++        if (next)
++            *next++ = 0;
++        eq = SDL_strchr(p, '=');
++        if (!eq || eq == p || !eq[1])
++            continue;
++        *eq = 0;
++        SDL_strlcpy(riscos_option_label[riscos_options], p, sizeof(riscos_option_label[0]));
++        SDL_strlcpy(riscos_option_var[riscos_options], eq + 1, sizeof(riscos_option_var[0]));
++        riscos_options++;
++    }
++    SDL_free(list);
++}
++
++static SDL_bool
++RISCOS_OptionOn(int option)
++{
++    char value[8];
++    return !RISCOS_ReadVar(riscos_option_var[option], value, sizeof(value))
++        && SDL_strcasecmp(value, "on") == 0;
++}
++
++/* The ticks, from the variables (the program may have changed them). */
++static void
++RISCOS_MenuTicks(void)
++{
++    int n;
++    for (n = 0; n < riscos_menu_count; n++) {
++        int k = riscos_menu_items[n] - RISCOS_MENU_OPTION;
++        int *item = &riscos_iconbar_menu[7 + 6 * n];
++        if (k >= 0)
++            item[0] = (item[0] & ~1) | (RISCOS_OptionOn(k) ? 1 : 0);
++    }
++}
++static int riscos_info_window = -1;
++static int riscos_info_task;            /* the task it belongs to */
++
++typedef struct RISCOS_InfoIcon
++{
++    int x0, y0, x1, y1;
++    unsigned int flags;
++    const char *buffer;
++    const char *validation;
++    int length;
++} RISCOS_InfoIcon;
++
++/* The program's !Help, or NULL. */
++static const char *
++RISCOS_HelpPath(void)
++{
++    static char path[300];
++    _kernel_swi_regs regs;
++    const char *dir = RISCOS_AppDir();
++    if (!dir || !*dir)
++        return NULL;
++    SDL_snprintf(path, sizeof(path), "%s.!Help", dir);
++    regs.r[0] = 17;                     /* OS_File 17: read catalogue information */
++    regs.r[1] = (int)path;
++    if (_kernel_swi(OS_File, &regs, &regs) != NULL || regs.r[0] == 0)
++        return NULL;
++    return path;
++}
++
++/* "About this program", laid out as Edit's progInfo template: labels on
++   the left, the values in sunken fields beside them. Made again when the
++   menu opens if a value has changed (a hint set after the first time). */
++#define RISCOS_INFO_VALUE 256
++#define RISCOS_INFO_MAX_W 1200    /* OS units, the widest a field gets */
++static int
++RISCOS_InfoWindow(int task)
++{
++    static const char *labels[5] = { "Name", "Purpose", "Author", "Ported by", "Version" };
++    static const char *hints[5] = { NULL, "SDL_RISCOS_APP_PURPOSE", "SDL_RISCOS_APP_AUTHOR",
++                                    "SDL_RISCOS_APP_PORTED_BY", "SDL_RISCOS_APP_VERSION" };
++    static char values[5][RISCOS_INFO_VALUE];
++    char now[5][RISCOS_INFO_VALUE];
++    static const char title[] = "About this program";
++    static const char field_valid[] = "R2";
++    static struct {
++        int visible[4];
++        int scroll[2];
++        int behind;
++        unsigned int flags;
++        unsigned char colours[8];
++        int extent[4];
++        unsigned int title_flags;
++        unsigned int button_type;
++        int sprite_area;
++        short min_w, min_h;
++        const char *title_buffer;
++        const char *title_validation;
++        int title_length;
++        int icon_count;
++        RISCOS_InfoIcon icons[10];
++    } block;
++    static const unsigned char colours[8] = { 7, 2, 7, 1, 12, 14, 12, 0 };
++    _kernel_swi_regs regs;
++    int i, rows = 0, h, w = 476, max_w;
++
++    SDL_memset(now, 0, sizeof(now));    /* compared whole with values */
++    for (i = 0; i < 5; i++) {
++        const char *v = i == 0 ? RISCOS_AppName() : SDL_GetHint(hints[i]);
++        SDL_strlcpy(now[i], v ? v : "", sizeof(now[i]));
++    }
++    if (riscos_info_window != -1 && riscos_info_task == task) {
++        if (SDL_memcmp(now, values, sizeof(values)) == 0)
++            return riscos_info_window;
++        regs.r[1] = (int)&riscos_info_window;   /* a value changed: make it again */
++        _kernel_swi(Wimp_DeleteWindow, &regs, &regs);
++        riscos_info_window = -1;
++    }
++    SDL_memcpy(values, now, sizeof(values));
++
++    SDL_memset(&block, 0, sizeof(block));
++    /* the fields are as wide as the longest value, as held (16 OS units a
++       character in the desktop font, and a margin), but no wider than
++       RISCOS_INFO_MAX_W or the screen less the labels and a margin: a
++       longer value is cut off at the field's edge */
++    for (i = 0; i < 5; i++)
++        w = SDL_max(w, 16 * (int)SDL_strlen(values[i]) + 48);
++    max_w = SDL_min(RISCOS_INFO_MAX_W,
++                    ((RISCOS_ModeVar(11) + 1) << RISCOS_ModeVar(4)) - 192 - 128);
++    w = SDL_min(w, SDL_max(476, max_w));
++    for (i = 0; i < 5; i++) {
++        int top = -4 - 60 * rows;
++        if (!values[i][0])
++            continue;
++        block.icons[2 * rows].x0 = 184; block.icons[2 * rows].y0 = top - 52;
++        block.icons[2 * rows].x1 = 184 + w; block.icons[2 * rows].y1 = top;
++        block.icons[2 * rows].flags = 0x1700613D;  /* text, border, filled, indirected, centred */
++        if (16 * (int)SDL_strlen(values[i]) + 48 > w)
++            block.icons[2 * rows].flags &= ~0x8;   /* cut off: left aligned, so its start shows */
++        block.icons[2 * rows].buffer = values[i];
++        block.icons[2 * rows].validation = field_valid;
++        block.icons[2 * rows].length = (int)SDL_strlen(values[i]) + 1;
++        block.icons[2 * rows + 1].x0 = 8; block.icons[2 * rows + 1].y0 = top - 48;
++        block.icons[2 * rows + 1].x1 = 184; block.icons[2 * rows + 1].y1 = top - 8;
++        block.icons[2 * rows + 1].flags = 0x17000311;  /* text, right aligned, indirected */
++        block.icons[2 * rows + 1].buffer = labels[i];
++        block.icons[2 * rows + 1].validation = (const char *)-1;
++        block.icons[2 * rows + 1].length = (int)SDL_strlen(labels[i]) + 1;
++        rows++;
++    }
++    h = 8 + 60 * rows;
++    block.visible[0] = 392; block.visible[1] = 628;
++    block.visible[2] = 392 + 192 + w; block.visible[3] = 628 + h;
++    block.behind = -1;
++    block.flags = 0x84000012;           /* moveable, auto-redraw, title bar, new format */
++    SDL_memcpy(block.colours, colours, sizeof(colours));
++    block.extent[1] = -h;
++    block.extent[2] = 192 + w;
++    block.title_flags = 0x0000013D;     /* text, border, centred, filled, indirected */
++    block.sprite_area = 1;
++    block.title_buffer = title;
++    block.title_validation = (const char *)-1;
++    block.title_length = sizeof(title);
++    block.icon_count = 2 * rows;
++    regs.r[1] = (int)&block;
++    if (_kernel_swi(Wimp_CreateWindow, &regs, &regs) != NULL)
++        return -1;
++    riscos_info_window = regs.r[0];
++    riscos_info_task = task;
++    return riscos_info_window;
++}
++
++static void
++RISCOS_IconbarMenu(_THIS, int x)
+ {
++    SDL_VideoData *driverdata = (SDL_VideoData *)_this->driverdata;
++    static const char *const texts[3] = { "Info", "Help", "Quit" };
 +    _kernel_swi_regs regs;
 +    /* Title: the program's name (indirected, so it may be longer than 11
 +       characters; flag bit 8 of the first item says so). */
 +    static char title[64];
++    int i, n = 0, height;
++
 +    SDL_strlcpy(title, RISCOS_AppName(), sizeof(title));
++    SDL_memset(riscos_iconbar_menu, 0, sizeof(riscos_iconbar_menu));
 +    riscos_iconbar_menu[0] = (int)title;
 +    riscos_iconbar_menu[1] = -1;
 +    riscos_iconbar_menu[2] = (int)SDL_strlen(title) + 1;
++    riscos_iconbar_menu[3] = 0x00070207;    /* title fg 7, bg 2, work fg 7, bg 0 */
 +    riscos_iconbar_menu[4] = SDL_max(160, 16 * (int)SDL_strlen(title) + 32);
-+    riscos_iconbar_menu[7] = 0x80 | 0x100;      /* last item, title indirected */
-+    SDL_strlcpy((char *)&riscos_iconbar_menu[10], "Quit", 12);
++    riscos_iconbar_menu[5] = 44;            /* item height */
++    RISCOS_ReadMenuOptions();
++    for (i = 0; i < 3 + riscos_options; i++) {
++        /* in order: Info, Help, the options, Quit */
++        int what = i <= RISCOS_MENU_HELP ? i
++                 : i < 2 + riscos_options ? RISCOS_MENU_OPTION + i - 2
++                 : RISCOS_MENU_QUIT;
++        int *item = &riscos_iconbar_menu[7 + 6 * n];
++        if (what == RISCOS_MENU_HELP && !RISCOS_HelpPath())
++            continue;
++        item[0] = 0;
++        item[1] = what == RISCOS_MENU_INFO ? RISCOS_InfoWindow(driverdata->wimp_task) : -1;
++        item[2] = 0x07000021;               /* text, filled, black on white */
++        SDL_strlcpy((char *)&item[3], what >= RISCOS_MENU_OPTION
++                    ? riscos_option_label[what - RISCOS_MENU_OPTION] : texts[what], 12);
++        if (what >= RISCOS_MENU_OPTION && n > 0 && riscos_menu_items[n - 1] < RISCOS_MENU_OPTION)
++            riscos_iconbar_menu[7 + 6 * (n - 1)] |= 2;  /* a dotted line above the options */
++        if (what == RISCOS_MENU_QUIT && n > 0 && riscos_menu_items[n - 1] >= RISCOS_MENU_OPTION)
++            riscos_iconbar_menu[7 + 6 * (n - 1)] |= 2;  /* and below them */
++        /* wide enough for the longest item (16 OS units a character, and a margin) */
++        riscos_iconbar_menu[4] = SDL_max(riscos_iconbar_menu[4],
++                                         16 * (int)SDL_strlen((char *)&item[3]) + 32);
++        riscos_menu_items[n++] = what;
++    }
++    riscos_menu_count = n;
++    RISCOS_MenuTicks();
++    riscos_iconbar_menu[7] |= 0x100;                    /* title indirected */
++    riscos_iconbar_menu[7 + 6 * (n - 1)] |= 0x80;       /* last item */
++    /* its height: 44 OS units an item, and 24 for each dotted line */
++    height = 44 * n;
++    for (i = 0; i < n; i++)
++        if (riscos_iconbar_menu[7 + 6 * i] & 2)
++            height += 24;
 +    regs.r[1] = (int)riscos_iconbar_menu;
 +    regs.r[2] = x - 64;
-+    regs.r[3] = 96 + 44;
++    regs.r[3] = 96 + height;                /* just above the icon bar */
 +    _kernel_swi(Wimp_CreateMenu, &regs, &regs);
++}
++
++/* A choice from the icon bar menu. Adjust keeps the menu open. */
++static void
++RISCOS_IconbarMenuSelection(_THIS, const int *selection)
++{
++    _kernel_swi_regs regs;
++    int mouse[5];
++
++    if (selection[0] < 0 || selection[0] >= riscos_menu_count)
++        return;
++    if (riscos_menu_items[selection[0]] >= RISCOS_MENU_OPTION) {
++        int k = riscos_menu_items[selection[0]] - RISCOS_MENU_OPTION;
++        RISCOS_SetVar(riscos_option_var[k], RISCOS_OptionOn(k) ? "off" : "on");
++        RISCOS_MenuTicks();
++    }
++    switch (riscos_menu_items[selection[0]]) {
++    case RISCOS_MENU_HELP: {
++        const char *help = RISCOS_HelpPath();
++        if (help) {
++            char command[320];
++            SDL_snprintf(command, sizeof(command), "Filer_Run %s", help);
++            regs.r[0] = (int)command;
++            _kernel_swi(OS_CLI, &regs, &regs);
++        }
++        break;
++    }
++    case RISCOS_MENU_QUIT:
++        RISCOS_ForgetShutdown();
++        SDL_SendQuit();
++        return;
++    default:
++        break;
++    }
++    regs.r[1] = (int)mouse;
++    if (_kernel_swi(Wimp_GetPointerInfo, &regs, &regs) == NULL && (mouse[2] & 1)) {
++        regs.r[1] = (int)riscos_iconbar_menu;
++        _kernel_swi(Wimp_CreateMenu, &regs, &regs);
++    }
 +}
 +
 +/* 2026: bring the program's desktop window to the front. */
@@ -782,6 +1160,10 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +
 +    switch (reason) {
 +    case 0:  /* Null */
++        if (driverdata->keep_on_screen) {
++            driverdata->keep_on_screen = SDL_FALSE;
++            RISCOS_WimpKeepOnScreen(_this);
++        }
 +        return 0;
 +    case 13: /* Pollword_NonZero: SDL_SendWakeupEvent from another thread */
 +        if (driverdata->wakeup_pollword)
@@ -789,6 +1171,10 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +        break;
 +    case 1:  /* Redraw_Window_Request */
 +        if (event->window == driverdata->wimp_window && driverdata->wimp_sdl_window) {
++            /* the Wimp turns the pointer back on when it redraws the screen
++               (after F12's command line, say) while it may still be over the
++               window: hide it again if it should be hidden */
++            RISCOS_ApplyPointerVisibility(_this);
 +#if SDL_VIDEO_OPENGL_OSMESA
 +            /* a GL window: EGL's redraw (its frame, or its overlay) */
 +            if (RISCOS_GL_Redraw(_this, driverdata->wimp_sdl_window, &event->redraw))
@@ -815,17 +1201,14 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +                RISCOS_WimpToFront(driverdata);
 +        } else if (event->click.window == -2 && event->click.icon == driverdata->iconbar_icon) {
 +            if (event->click.buttons & 2) {
-+                RISCOS_IconbarMenu(event->click.x);
++                RISCOS_IconbarMenu(_this, event->click.x);
 +            } else if (RISCOS_IsWindowed(driverdata)) {
 +                RISCOS_WimpToFront(driverdata);  /* Select/Adjust: the game to the front */
 +            }
 +        }
 +        break;
-+    case 9:  /* Menu_Selection: the icon bar menu's Quit quits the program */
-+        if (event->menu[0] == 0) {
-+            RISCOS_ForgetShutdown();
-+            SDL_SendQuit();
-+        }
++    case 9:  /* Menu_Selection: the icon bar menu (the only one) */
++        RISCOS_IconbarMenuSelection(_this, event->menu);
 +        break;
 +    case 3:  /* Close_Window_Request: SDL sends SDL_QUIT when the last
 +                window is closed (unless SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE
@@ -957,15 +1340,52 @@ diff --git src/video/riscos/SDL_riscosevents.c src/video/riscos/SDL_riscosevents
 +   is never held for more than 4 ms. Only the main thread may talk to the
 +   Wimp. Returns SDL_FALSE (caller waits the ordinary way) when running full
 +   screen (single tasking by design) or not in the desktop. */
++/* 2026 (20.3.5-27): whether the program's other threads need the time
++   we wait. While we wait in Wimp_PollIdle the task is paged out, and none
++   of its UnixLib threads runs: a sound mixer (SDL's audio thread, OpenAL's,
++   a game's own) falls behind and then catches up on the main thread's
++   time, so the next frame is later still and waits longer (David Sharp:
++   dhewm3 in a window with vsync and sound on fell to ~10 fps in busy rooms,
++   and vsyncsnd lost 16%). So while SDL's audio is open, or with
++   SDL_RISCOS_WAIT_THREADS "1" ("0": never), the wait is spent in short
++   sleeps, which let our threads run, with a Wimp_Poll before each so the
++   other tasks still get a turn every 2 ms or so.
++   Measured on a Pi 4 with vsyncsnd (vsync and sound on): 20.3.5-26 35.3
++   fps; with EGL's user-mode vsync wait and no double pacing (below and in
++   SDL_riscosopengl.c) 39.5 fps, against 40-41 with no sound; these sleeps
++   on top gave 37.6-38.8. So they're off unless SDL_RISCOS_WAIT_THREADS is
++   "1", for a program whose threads still starve. */
++static SDL_bool
++RISCOS_WaitForThreads(void)
++{
++    const char *hint = SDL_GetHint("SDL_RISCOS_WAIT_THREADS");
++    return hint && *hint && *hint != '0' ? SDL_TRUE : SDL_FALSE;
++}
++
 +SDL_bool
 +RISCOS_WimpDelay(_THIS, Uint32 ms)
- {
++{
 +    SDL_VideoData *driverdata = (SDL_VideoData *)_this->driverdata;
 +    Uint32 cs = (ms + 5) / 10;
 +
 +    if (driverdata->wimp_task == 0 || !RISCOS_IsWindowed(driverdata) ||
 +        SDL_ThreadID() != driverdata->main_thread)
 +        return SDL_FALSE;
++
++    if (ms > 0 && RISCOS_WaitForThreads()) {
++        Uint32 until = SDL_GetTicks() + ms, now;
++        while (!SDL_TICKS_PASSED(now = SDL_GetTicks(), until)) {
++            struct timespec ts;
++            Uint32 left = until - now;
++            RISCOS_PollWimp(_this);           /* the other tasks' turn (and our events) */
++            if (!RISCOS_IsWindowed(driverdata))
++                break;                        /* went full screen meanwhile */
++            ts.tv_sec = 0;
++            ts.tv_nsec = (long)(left < 2 ? left : 2) * 1000000;
++            nanosleep(&ts, NULL);             /* our threads' turn */
++        }
++        return SDL_TRUE;
++    }
 +
 +    if (cs > 0) {
 +        RISCOS_PollWimpUntil(_this, SDL_TRUE, RISCOS_MonotonicCs() + cs);

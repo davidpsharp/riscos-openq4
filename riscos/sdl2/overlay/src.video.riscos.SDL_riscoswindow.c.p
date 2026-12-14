@@ -9,7 +9,7 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
  
    This software is provided 'as-is', without any express or implied
    warranty.  In no event will the authors be held liable for any damages
-@@ -20,47 +20,774 @@
+@@ -20,47 +20,876 @@
  */
  #include "../../SDL_internal.h"
  
@@ -41,7 +41,7 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +
 +/* Messages we want besides Message_Quit, which every task gets:
 +   Message_PreQuit and Message_ModeChange (see SDL_riscosevents.c). */
-+static const int riscos_wimp_messages[] = { 8 /* Message_PreQuit */, 0x400C1 /* Message_ModeChange */, 0 };
++static const int riscos_wimp_messages[] = { 3 /* Message_DataLoad */, 8 /* Message_PreQuit */, 0x400C1 /* Message_ModeChange */, 0 };
 +
 +/* 2026: the program's own name (task name, icon bar menu title) and icon
 +   bar sprite, found from its application directory: a program run as
@@ -56,6 +56,7 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +extern char *program_invocation_name, *program_invocation_short_name;
 +static char riscos_app_name[64];
 +static char riscos_app_sprite[13];
++static char riscos_app_dir[256];
 +
 +static int
 +RISCOS_WimpSpriteExists(const char *name)
@@ -86,17 +87,29 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +        regs.r[1] = (int)path; regs.r[2] = (int)canon;
 +        regs.r[3] = 0; regs.r[4] = 0; regs.r[5] = sizeof(canon);
 +        if (_kernel_swi(OS_FSControl, &regs, &regs) == NULL) {
-+            end = SDL_strrchr(canon, '.');        /* ...!App.!RunImage */
-+            if (end) {
++            /* The program's name can be the application directory itself
++               (UnixLib gives that when !Run starts !RunImage): then that
++               is the application, not the directory it's in. */
++            leaf = SDL_strrchr(canon, '.');
++            leaf = leaf ? leaf + 1 : canon;
++            regs.r[0] = 17;                       /* OS_File 17: read catalogue information */
++            regs.r[1] = (int)canon;
++            if (*leaf == '!' && _kernel_swi(OS_File, &regs, &regs) == NULL &&
++                (regs.r[0] == 2 || regs.r[0] == 3)) {
++                /* leaf already names it */
++            } else if ((end = SDL_strrchr(canon, '.')) != NULL) {   /* ...!App.!RunImage */
 +                *end = 0;
 +                leaf = SDL_strrchr(canon, '.');
 +                leaf = leaf ? leaf + 1 : canon;
 +                if (*leaf != '!')
 +                    leaf = NULL;
++            } else {
++                leaf = NULL;
 +            }
 +        }
 +    }
 +    if (leaf && leaf[1]) {
++        SDL_strlcpy(riscos_app_dir, canon, sizeof(riscos_app_dir));
 +        SDL_strlcpy(riscos_app_sprite, leaf, sizeof(riscos_app_sprite));
 +        SDL_strlcpy(riscos_app_name, leaf + 1, sizeof(riscos_app_name));
 +    } else if (program_invocation_short_name && *program_invocation_short_name) {
@@ -115,6 +128,15 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +{
 +    RISCOS_FindAppIdentity();
 +    return riscos_app_name;
++}
++
++/* 2026: the program's application directory (...!App), or "" if it isn't
++   run from one */
++const char *
++RISCOS_AppDir(void)
++{
++    RISCOS_FindAppIdentity();
++    return riscos_app_dir;
 +}
 +
 +int
@@ -193,6 +215,10 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +    return _kernel_swi(TaskWindow_TaskInfo, &regs, &regs) == NULL && regs.r[0] != 0;
 +}
 +
++/* 2026: the Wimp task video quit kept for the next video init (see
++   RISCOS_WimpQuit), or 0 */
++static int riscos_kept_task = 0;
++
 +int
 +RISCOS_WimpStart(_THIS)
 +{
@@ -204,6 +230,12 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +        return 0;
 +
 +    RISCOS_FindAppIdentity();
++    if (riscos_kept_task != 0) {
++        /* still the task video quit kept (RISCOS_WimpQuit) */
++        vdata->wimp_task = riscos_kept_task;
++        riscos_kept_task = 0;
++        goto iconbar;
++    }
 +    regs.r[0] = 380;
 +    regs.r[1] = 0x4B534154; /* "TASK" */
 +    regs.r[2] = (int)riscos_app_name;      /* the name in the Task Manager */
@@ -229,6 +261,7 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +        }
 +    }
 +
++iconbar:
 +    /* Put the program's icon on the icon bar: its own sprite (!App, loaded
 +       by the Filer or IconSprites in !Run) or the generic "application". */
 +    vdata->iconbar_icon = -1;
@@ -360,7 +393,11 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +    def.visible.x1 = w_os; def.visible.y1 = h_os;
 +    def.scroll_x = 0; def.scroll_y = 0;
 +    def.behind = -1;
-+    def.flags = full ? 0x80000000                                      /* new format, no borders */
++    /* a full window may go off the screen (bit 6): the Wimp otherwise
++       keeps its 1-pixel outline on the screen, and the visible area came
++       out 2 pixels short each way (1918x1198 on a 1920x1200 screen: 0 A.D.,
++       so the frame went through the scaled present) */
++    def.flags = full ? 0x80000000 | 0x40                               /* new format, no borders, off screen */
 +                     : 0x80000002 | 0x01000000 | 0x02000000 | 0x04000000;  /* new format, moveable, back, close, title */
 +    def.title_fg = 7;
 +    def.title_bg = 2;
@@ -637,7 +674,7 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +    SDL_VideoData *vdata = (SDL_VideoData *) _this->driverdata;
 +
 +    if (!RISCOS_IsWindowed(vdata) || vdata->wimp_sdl_window != window)
-         return;
++        return;
 +    RISCOS_WimpShowWindow(_this, window);
 +}
 +
@@ -681,7 +718,7 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +    if (window->title)
 +        SDL_strlcpy(vdata->window_title, window->title, sizeof(vdata->window_title));
 +    if (!RISCOS_IsWindowed(vdata) || vdata->wimp_sdl_window != window)
-+        return;
+         return;
 +
 +    /* Redraw the title bar (RISC OS 3.8+ form of Wimp_ForceRedraw). */
 +    regs.r[0] = vdata->wimp_window;
@@ -731,6 +768,28 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +    RISCOS_KeepPointerOffBottom(_this, SDL_FALSE);
 +    if (vdata->wimp_task != 0) {
 +        _kernel_swi_regs regs;
++#if SDL_VIDEO_OPENGL_OSMESA
++        /* A GL context has been on RISC3D (a GPU): stay the same Wimp task
++           for the next video init. RISC3D closes a task's GPU contexts at
++           its Wimp_CloseDown, and Mesa's (the program's own copy of the
++           GPU's driver, or the GPU file a context still uses) would be
++           gone: the next context came out in software, and a context
++           still alive aborted (ioquake3's vid_restart and its shutdown,
++           David Sharp, 23 Nov 2026). The task ends with the program. */
++        if (RISCOS_GL_UsedRISC3D()) {
++            if (vdata->iconbar_icon >= 0) {
++                int block[2];
++                block[0] = -2;                  /* the icon bar */
++                block[1] = vdata->iconbar_icon;
++                regs.r[1] = (int)block;
++                _kernel_swi(Wimp_DeleteIcon, &regs, &regs);
++            }
++            riscos_kept_task = vdata->wimp_task;
++            vdata->wimp_task = 0;
++            vdata->iconbar_icon = -1;
++            return;
++        }
++#endif
 +        RISCOS_RestartShutdown();   /* while we are still a Wimp task */
 +        regs.r[0] = vdata->wimp_task;
 +        regs.r[1] = 0x4B534154;
@@ -746,6 +805,47 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +{
 +    const SDL_WindowData *d = window ? (const SDL_WindowData *) window->driverdata : NULL;
 +    return (d && d->render_w) ? SDL_TRUE : SDL_FALSE;
++}
++
++/* 2026: after a mode change, move the desktop window back onto the
++   screen if any of it (title bar and all) is now off it, the top left
++   first: going from a big desktop to a smaller one left it out of reach.
++   At the first null event after the change (from SDL_riscosevents.c): the
++   Wimp's own Open_Window_Requests for the new mode come after
++   Message_ModeChange and would put it back. */
++void
++RISCOS_WimpKeepOnScreen(_THIS)
++{
++    SDL_VideoData *vdata = (SDL_VideoData *) _this->driverdata;
++    int xeig = RISCOS_WimpReadEig(4), yeig = RISCOS_WimpReadEig(5);
++    int scr_w = RISCOS_WimpScreenSize(11) << xeig, scr_h = RISCOS_WimpScreenSize(12) << yeig;
++    RISCOS_WindowState state;
++    struct { int window; RISCOS_Box box; } outline;
++    _kernel_swi_regs regs;
++    int dx = 0, dy = 0;
++
++    state.open.window = vdata->wimp_window;
++    regs.r[1] = (int)&state;
++    if (_kernel_swi(Wimp_GetWindowState, &regs, &regs) != NULL)
++        return;
++    outline.window = vdata->wimp_window;
++    regs.r[1] = (int)&outline;
++    if (_kernel_swi(Wimp_GetWindowOutline, &regs, &regs) != NULL)
++        return;
++    if (outline.box.x1 > scr_w)
++        dx = scr_w - outline.box.x1;
++    if (outline.box.x0 + dx < 0)
++        dx = -outline.box.x0;
++    if (outline.box.y0 < 0)
++        dy = -outline.box.y0;
++    if (outline.box.y1 + dy > scr_h)
++        dy = scr_h - outline.box.y1;
++    if (dx || dy) {
++        RISCOS_WimpOpenAt(vdata->wimp_window, state.open.visible.x0 + dx, state.open.visible.y1 + dy,
++                          state.open.visible.x1 - state.open.visible.x0,
++                          state.open.visible.y1 - state.open.visible.y0);
++        vdata->rel_discard = SDL_TRUE;     /* the middle moved: not a move */
++    }
 +}
 +
 +/* 2026: see SDL_riscoswindow.h. A desktop window is fitted to the new
@@ -768,6 +868,8 @@ diff --git src/video/riscos/SDL_riscoswindow.c src/video/riscos/SDL_riscoswindow
 +        return;
 +    if (!vdata->full_window) {
 +        RISCOS_WimpFitWindow(_this, window);
++        if (!(window->flags & SDL_WINDOW_HIDDEN))
++            vdata->keep_on_screen = SDL_TRUE;
 +        return;
 +    }
 +    d = (SDL_WindowData *) window->driverdata;

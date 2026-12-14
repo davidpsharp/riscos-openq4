@@ -2,4 +2,4 @@
 # RISC OS port, copyright David Sharp 2026
 # riscos-mesa's GPU library built in a Docker volume (the Mac bind mount refuses some of Mesa's files)
 cd "$(dirname "$0")/.."
-exec docker run --rm --platform linux/amd64 -v "$PWD":/work -v openq4-mesa:/m -w /m openq4-riscos-26 bash -c "$1"
+exec docker run --rm --platform linux/amd64 -v "$PWD":/work -v openq4-mesa:/m -w /m openq4-riscos-28 bash -c "$1"

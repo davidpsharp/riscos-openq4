@@ -224,3 +224,17 @@ Reproduce/check: a cfg with `bind F6 "spawn char_marine_npc_anderson_airdefense"
 slope); the light there flickers, so take several screenshots.
 Also found: the terminal console read stdin, which on RISC OS is the keyboard buffer, taking the
 test's (and players') key presses until input stopped ("dropping sequence" flooding stdout); off in 0.1.9.
+
+### Andy's current SDL overlay (0.1.10, 2026-12-14)
+The SDL overlay was riscos-mesa 2df5c85 (22 Nov), from before cac7fcd (26 Nov), which forced EGL's
+swap interval 1 in a desktop window and held back frames (rol-run: 7-18 shown of 75-130 drawn on
+RoWin, 43 of 90 on RoMac). Now 040172a (devkit 20.3.5-28, image openq4-riscos-28 from
+doom3-riscos-28), as riscos-quake3 0.2.4. Patches 01-08 retired (riscos-mesa has them its own way);
+09 is riscos-quake3's rewrite for Andy's Info window; 10 kept (interval 0 never holds a frame through
+an overlay). !Run, !Help and PackMan's Depends want !MesaLibs 20.3.5-28.
+- socrates (MesaLibs -28): pan 36.3 fps (was 35.4-36.4), 28.9 shown a second (plato was 29.3).
+- RoMac: Info window (with Website), iconbar menu, windowed drawing, mouse-look turns and doesn't
+  drift. RoMac timing not taken: the Mac was loaded (load average 18, a VM on six cores).
+- Still to try: whether patch 10 and openQ4$EGLInterval 0 are still needed on a Pi with this SDL.
+- Plato's own run of 0.1.9 from PackMan (same day): pan 31.9 fps, play at the start ~31, briefing
+  cutscene 35-38, busiest cutscenes 19-23; faces in the briefing even.
