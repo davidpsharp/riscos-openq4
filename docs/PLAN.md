@@ -323,3 +323,10 @@ SWI returns, so pure-CPU stretches (GUI parsing, image decoding) get almost none
   one; only sound-driven material parms and emitters use it), ~2.7 s here and some of every level
   load; load the .rui pages the title doesn't show (all but title) when first opened (~7.7 s);
   why a menu DDS takes 0.7 s.
+- Measured for "load the pages the title doesn't show when first opened" (not done; socrates,
+  0.1.14, two runs; page load at start-up / frame when opened by clicking now):
+  Load Game 0.6 s / 0.26 s; Credits 0.75 / 0.2; Arena 0.4 / 3.1 s + 0.46 (its levelshots, now
+  read as it opens); Multiplayer 1.3-1.5 / 0.3-0.4; Create Server 1.3-1.5 / 2.4 + 0.6 (levelshots);
+  Join Game 1.9-2.1 / 0.2; Demos 0.85-0.9 / 0.2. Single Player's page already loads as it opens
+  (0.19 s, a 0.58 s frame). Deferred, start-up would be ~7.4 s shorter and each page's first
+  opening longer by its load time. Also seen: a ~200 ms frame every 2-3 s on every menu page.
