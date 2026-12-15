@@ -258,3 +258,10 @@ With 040172a really in: every swap "ovl 0 gl_swap_interval 0 -> eglSwapInterval 
 - RoMac (MesaLibs -28, window): pan 24.8 -> 38.3 fps, frames 17-23 ms, all plotted (~215 per 5 s).
   The 40 ms frames were the old SDL's interval 1 at RoMac's 50 Hz, not RoMac or Mesa.
 - socrates: pan 36.0 fps, 37.7 presents a second (was 28.9): every frame now shown.
+
+### Patch 10 not needed (2026-12-15)
+Built without patch 10, with a temporary log in EGL_SwapWindow, on socrates (MesaLibs -28):
+- window: ovl 0, interval 0 on every swap; pan 36.2 fps, 37.6 presents a second (all shown).
+- full screen (r_fullscreen 1, 1024x768): ovl 0 too; pan 27.5 fps (more pixels).
+Andy's SDL only holds a frame when ovl != 0, so patch 10 never acted: retired. Only 09 (Info
+window's Website row) remains on top of 040172a; the shared libSDL2 from !MesaLibs lacks only that.

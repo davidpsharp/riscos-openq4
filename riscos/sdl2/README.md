@@ -21,13 +21,11 @@ first time).
     in riscos-mesa 040172a): a last Info row, Website, from the hint `SDL_RISCOS_APP_WEBSITE`
     (the full https URL; shown without the scheme). A click opens it. openQ4 sets the hint in
     `src/sys/sdl3/sdl3_backend.cpp`.
-  - `10-interval-0-never-holds-frames.patch` (this port's): with the program's swap interval 0,
-    SwapWindow never holds a frame for the event loop to show (through an overlay a held frame
-    was replaced by the next swap before it was shown: on a Pi 4 about two in three frames were
-    lost). Andy's cac7fcd fixed this for a window that isn't on an overlay; this covers the rest.
 - `retired/` holds patches 01-08 and the old 09, which riscos-mesa has taken in its own way
   (sprite mode word, icon bar Info and Help, app dir as program name, RoMac absolute pointer,
-  mode change, relative mouse in screen pixels, first reading, centre on a pixel). Kept for
+  mode change, relative mouse in screen pixels, first reading, centre on a pixel), and 10
+  (interval 0 never holds a frame: it only acted through an overlay, and a Pi 4's window and full
+  screen aren't on one with 040172a, ovl 0, so it never ran; checked 15 Dec 2026). Kept for
   reference only; build.sh doesn't apply them.
 
 To change a patch: build once, edit the file in
