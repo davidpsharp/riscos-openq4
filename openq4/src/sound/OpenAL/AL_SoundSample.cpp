@@ -186,6 +186,33 @@ bool idSoundOggStream::Open( const char* filename, const idSoundOggStreamShape& 
 	// pak handles. Reads of the opened file are independent and run with the decode.
 	file = fileSystem->OpenFileRead( filename );
 	if( file == NULL || file->Length() <= 0 ) { Close(); state = BLOCK_FAILED; return false; }
+#ifdef __riscos__
+	// RISC OS port: the whole compressed track, read now (a 2.2 MB menu track in ~0.45 s on a Pi 4).
+	// Read 64 KB at a time as it played, a deflated pak member's reads (and the seek to its end
+	// that finds its length) took 180-650 ms now and then, on the main thread with no job workers:
+	// a stalled frame every 5 s of music.
+	if( file->Length() <= 16 * 1024 * 1024 ) {
+		const int length = file->Length();
+		idFile_Memory* memory = new idFile_Memory( filename );
+		memory->SetGranularity( length );
+		static char chunk[256 * 1024];
+		int copied = 0;
+		while( copied < length ) {
+			const int got = file->Read( chunk, Min( length - copied, static_cast<int>( sizeof( chunk ) ) ) );
+			if( got <= 0 ) break;
+			memory->Write( chunk, got );
+			copied += got;
+		}
+		if( copied == length ) {
+			memory->MakeReadOnly();
+			fileSystem->CloseFile( file );
+			file = memory;
+		} else {
+			delete memory;
+			file->Rewind();
+		}
+	}
+#endif
 	if( !SoundMemoryAcquire( SOUND_STREAM_BYTES ) ) { Close(); state = BLOCK_FAILED; ++soundStreamRejected; return false; }
 	decoder = new SoundVorbisStream;
 	soundStreamBytes += SOUND_STREAM_BYTES;

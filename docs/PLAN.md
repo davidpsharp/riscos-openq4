@@ -330,3 +330,16 @@ SWI returns, so pure-CPU stretches (GUI parsing, image decoding) get almost none
   Join Game 1.9-2.1 / 0.2; Demos 0.85-0.9 / 0.2. Single Player's page already loads as it opens
   (0.19 s, a 0.58 s frame). Deferred, start-up would be ~7.4 s shorter and each page's first
   opening longer by its load time. Also seen: a ~200 ms frame every 2-3 s on every menu page.
+
+### 0.1.15: menu pages on first use; no 5-second music hitch (2026-12-15)
+- PreloadRetainedScreens loads only the title on RISC OS. "Initializing Session" to "Common
+  Initialization Complete" went 21 s -> 12 s. First opening of each page, measured by clicking
+  through with `profileFrameWork` (the load runs in the "commands" phase): Load Game 1.4 s,
+  Credits 1.4, Single Player 0.7 (upstream already loaded it so), Arena 1.1, Multiplayer 2.4,
+  Create Server 5.9 (page + every map's levelshot), Join Game 2.8, Demos 1.5. Later openings as before.
+- The ~185 ms frame every ~5 s on the menu (the draw-phase ones in earlier runs were Rorth
+  fetching files during the run: measure without polling). It was soundSystem->Render: the menu
+  music's stream read its next 64 KB of Ogg from pak010.pk4, a deflated member, and such a read
+  (or the seek to the end that finds the length) took 180-650 ms. idSoundOggStream::Open now reads
+  the whole compressed file into an idFile_Memory (16 MB at most). After start-up, no frame of
+  1700 over 60 ms (max 35). Air Defense pan 35.4 fps (36.0-36.2 before: noise).

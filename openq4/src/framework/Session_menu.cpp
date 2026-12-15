@@ -10042,6 +10042,20 @@ idUserInterface *idSessionLocal::RetainedCreateServerPage() {
 	}
 	if ( guiRetainedCreate == NULL ) {
 		guiRetainedCreate = FindRetainedGui( RETAINED_CREATE_SERVER_GUI, true, false );
+#ifdef __riscos__
+		// RISC OS port: queued here, not at start-up (PreloadRetainedScreens), so the page reads
+		// every multiplayer map's levelshot as it opens, as upstream's preload would have had it.
+		for ( int i = 0; guiRetainedCreate != NULL && i < fileSystem->GetNumMaps(); ++i ) {
+			const idDict *dict = fileSystem->GetMapDecl( i );
+			if ( MapSupportsAnyMPGameType( dict ) ) {
+				retainedLevelshot_t shot;
+				shot.name = dict->GetString( "path" );
+				shot.map = true;
+				shot.material = false;
+				retainedLevelshots.Append( shot );
+			}
+		}
+#endif
 	}
 	return guiRetainedCreate;
 #else
@@ -11934,6 +11948,13 @@ void idSessionLocal::PreloadRetainedScreens() {
 	if ( guiRetainedTitle == NULL ) {
 		guiRetainedTitle = FindRetainedGui( RETAINED_TITLE_GUI, false, true );
 	}
+#ifdef __riscos__
+	// RISC OS port: on a Pi 4 these pages took 7.4 s of the start (0.4-2.1 s each, mostly
+	// parsing), for menus most players never open. Each loads as it is first opened instead
+	// (BeginRetainedPage, RetainedArenaPage, RetainedMultiplayerPage, RetainedCreateServerPage,
+	// RetainedJoinGamePage, RetainedDemosPage), which upstream already does when one is missing.
+	return;
+#endif
 	// The Load Game page too, which only a retained home reaches, so LOAD
 	// GAME never stalls its hand-off on a load (about 0.2 s), and the picture
 	// a save without one shows.
