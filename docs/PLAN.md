@@ -305,7 +305,7 @@ imports only the 100 SDL 2 functions bridge.c calls. Meson cached the old pkg-co
   - `rr mouse x y` takes the last screenshot's coordinates: after `screenshot --small` they are
     half scale.
 
-### Start-up to a usable menu (2026-12-15)
+### 0.1.14: start-up to a usable menu (2026-12-15)
 socrates, GL clock (`openQ4$GLStats`), measured with the engine's own `profileFrameWork <n>`
 (per-phase frame times to `diagnostics/frame-work.csv`), `com_timestampPrints 1` and temporary
 timers. openQ4$Profile is no help here: its samples come at UnixLib's callbacks, which arrive on
