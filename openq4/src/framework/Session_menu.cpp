@@ -12173,6 +12173,12 @@ void idSessionLocal::PrecacheRetainedLevelshots( bool all, bool maps ) {
 	}
 	const int now = Sys_Milliseconds();
 	if ( !all ) {
+#ifdef __riscos__
+		// RISC OS port: a levelshot takes about 65 ms to read on a Pi 4, so the idle
+		// frames' share (one a frame at least) held the title at about 12 fps for its
+		// first 8 s. The pages that show them read their own as they open instead.
+		return;
+#endif
 		if ( mapSpawned || guiActive == NULL ) {
 			return;
 		}

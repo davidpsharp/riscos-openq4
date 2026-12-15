@@ -304,3 +304,22 @@ imports only the 100 SDL 2 functions bridge.c calls. Meson cached the old pkg-co
     cursor drawn) after that. Away from the window it reads 1.
   - `rr mouse x y` takes the last screenshot's coordinates: after `screenshot --small` they are
     half scale.
+
+### Start-up to a usable menu (2026-12-15)
+socrates, GL clock (`openQ4$GLStats`), measured with the engine's own `profileFrameWork <n>`
+(per-phase frame times to `diagnostics/frame-work.csv`), `com_timestampPrints 1` and temporary
+timers. openQ4$Profile is no help here: its samples come at UnixLib's callbacks, which arrive on
+SWI returns, so pure-CPU stretches (GUI parsing, image decoding) get almost none (29 in 17 s).
+- Before the menu, "Initializing menus..." (session init) takes ~19 s on the main thread:
+  the stock `guis/mainmenu.gui` 4.4 s; PrimeMainMenuGuiResources 6 s (5 menu background DDS
+  pictures ~0.7 s each, the `main_menu_gameplay` music 0.7 s); PreloadRetainedScreens 8.8 s
+  (8 .rui pages, mostly parsing: title 1.1 s, joingame 2.1, multiplayer 1.3, createserver 1.3).
+- Once the menu shows: setGUI's SetMainMenuGuiVars 1.7 s, then the `main_menu` music's first
+  load 2 s (LoadOggStream decodes the whole track for its 60 Hz envelope; no job workers here).
+- Then PrecacheRetainedLevelshots read ~100 levelshots on idle frames, ~65 ms each, so the menu
+  ran at ~12 fps for ~8 s. Now skipped on RISC OS: Create Server and Arena read theirs as they
+  open (upstream already did that for any left). Menu at 41 fps from 33 s (was 38 s).
+- Not done, candidates: skip the envelope pass for streamed tracks (GetAmplitude reads 0 without
+  one; only sound-driven material parms and emitters use it), ~2.7 s here and some of every level
+  load; load the .rui pages the title doesn't show (all but title) when first opened (~7.7 s);
+  why a menu DDS takes 0.7 s.
