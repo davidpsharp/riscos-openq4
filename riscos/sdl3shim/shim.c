@@ -2,8 +2,9 @@
 /* SDL3 shim: the SDL 3 functions openQ4 calls, built on riscos-mesa's SDL 2 (its RISC OS
    desktop window, GL through EGL/OSMesa to RISC3D, and OpenAL's audio) through bridge.c.
    Windows, GL contexts, renderers, textures and surfaces are SDL 2's pointers. Display IDs
-   are SDL 2 display indices + 1. Joysticks, gamepads, sensors, processes, audio streams and
-   Vulkan report "none"/fail. Memory the shim hands out is malloc'd, and SDL_free is free. */
+   are SDL 2 display indices + 1. Gamepads are SDL 2's game controllers (USB pads through
+   riscos/riscospads); plain joysticks, sensors, processes, audio streams and Vulkan report
+   "none"/fail. Memory the shim hands out is malloc'd, and SDL_free is free. */
 #include <time.h>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -92,8 +93,9 @@ static pthread_t main_thread;
 __attribute__((constructor)) static void shim_record_main(void) { main_thread = pthread_self(); }
 bool SDL_IsMainThread(void) { return pthread_equal(pthread_self(), main_thread) != 0; }
 
-/* Joystick, gamepad, haptic and sensor subsystems are reported as started but empty. */
-#define S2_FLAGS (SDL_INIT_AUDIO | SDL_INIT_VIDEO | SDL_INIT_EVENTS)
+/* Joysticks and gamepads are SDL 2's (game pads through riscos/riscospads); haptic and sensor
+   subsystems are reported as started but empty. SDL 3's init flags are SDL 2's values. */
+#define S2_FLAGS (SDL_INIT_AUDIO | SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD)
 static SDL_InitFlags fake_init;
 bool SDL_Init(SDL_InitFlags f) { return SDL_InitSubSystem(f); }
 /* openQ4 is a Wimp task of its own during start-up (riscos_runtime.c) and hands that over
@@ -645,6 +647,20 @@ static int translate(const s2_event *s, SDL_Event *e)
     free(dropped); dropped = s->file;
     e->type = SDL_EVENT_DROP_FILE; e->drop.windowID = s->window; e->drop.data = dropped;
     return 1;
+  case S2_EV_PAD_ADDED: case S2_EV_PAD_REMOVED:
+    e->type = s->kind == S2_EV_PAD_ADDED ? SDL_EVENT_GAMEPAD_ADDED : SDL_EVENT_GAMEPAD_REMOVED;
+    e->gdevice.which = s->which;
+    return 1;
+  case S2_EV_PAD_BUTTON:
+    if (s->button < 0 || s->button > SDL_GAMEPAD_BUTTON_MISC1) return 0;
+    e->type = s->down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+    e->gbutton.which = s->which; e->gbutton.button = (Uint8)s->button; e->gbutton.down = s->down;
+    return 1;
+  case S2_EV_PAD_AXIS:
+    if (s->button < 0 || s->button >= SDL_GAMEPAD_AXIS_COUNT) return 0;
+    e->type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    e->gaxis.which = s->which; e->gaxis.axis = (Uint8)s->button; e->gaxis.value = (Sint16)s->data1;
+    return 1;
   default: return 0;
   }
 }
@@ -799,33 +815,70 @@ void SDL_GUIDToString(SDL_GUID g, char *s, int n)
   s[i * 2] = 0;
 }
 
-/* ---------------------------------------------------------------- joysticks, gamepads, sensors: none */
-static SDL_JoystickID *empty_ids(int *count) { SDL_JoystickID *a = calloc(1, sizeof *a); if (count) *count = 0; return a; }
-SDL_JoystickID *SDL_GetJoysticks(int *count) { return empty_ids(count); }
-SDL_JoystickID *SDL_GetGamepads(int *count) { return empty_ids(count); }
-bool SDL_IsGamepad(SDL_JoystickID id) { (void)id; return false; }
-SDL_Joystick *SDL_OpenJoystick(SDL_JoystickID id) { (void)id; SDL_SetError("No joysticks"); return NULL; }
-SDL_Gamepad *SDL_OpenGamepad(SDL_JoystickID id) { (void)id; SDL_SetError("No gamepads"); return NULL; }
-void SDL_CloseJoystick(SDL_Joystick *j) { (void)j; }
-void SDL_CloseGamepad(SDL_Gamepad *g) { (void)g; }
-bool SDL_JoystickConnected(SDL_Joystick *j) { (void)j; return false; }
-bool SDL_GamepadConnected(SDL_Gamepad *g) { (void)g; return false; }
-SDL_Joystick *SDL_GetGamepadJoystick(SDL_Gamepad *g) { (void)g; return NULL; }
+/* ---------------------------------------------------------------- game pads: SDL 2's game controllers
+   USBJoystick's pads, made SDL 2 game controllers by riscos/riscospads (in bridge.c). Every one is
+   a gamepad; there are no plain joysticks. An SDL_Gamepad is ours, and doubles as its
+   SDL_Joystick. No sensors, touchpads, rumble or lights. */
+struct SDL_Gamepad { void *pad; SDL_JoystickID id; };
+#define PAD_OF(j) ((struct SDL_Gamepad *)(j))
+static SDL_JoystickID *pad_ids(int *count)
+{
+  uint32_t ids[16];
+  int i, n = s2_pad_ids(ids, 16);
+  SDL_JoystickID *a = calloc(n + 1, sizeof *a);
+  if (a) for (i = 0; i < n; i++) a[i] = ids[i];
+  if (count) *count = a ? n : 0;
+  return a;
+}
+static SDL_GamepadType pad_type3(int t2)
+{
+  switch (t2) {   /* SDL 2's SDL_GameControllerType */
+  case 1: return SDL_GAMEPAD_TYPE_XBOX360;
+  case 2: return SDL_GAMEPAD_TYPE_XBOXONE;
+  case 3: return SDL_GAMEPAD_TYPE_PS3;
+  case 4: return SDL_GAMEPAD_TYPE_PS4;
+  case 5: return SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO;
+  case 7: return SDL_GAMEPAD_TYPE_PS5;
+  case 11: return SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT;
+  case 12: return SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT;
+  case 13: return SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+  default: return SDL_GAMEPAD_TYPE_STANDARD;
+  }
+}
+SDL_JoystickID *SDL_GetJoysticks(int *count) { return pad_ids(count); }
+SDL_JoystickID *SDL_GetGamepads(int *count) { return pad_ids(count); }
+bool SDL_IsGamepad(SDL_JoystickID id) { return s2_pad_name_for_id(id) != NULL; }
+SDL_Joystick *SDL_OpenJoystick(SDL_JoystickID id) { (void)id; SDL_SetError("Only game pads here"); return NULL; }
+SDL_Gamepad *SDL_OpenGamepad(SDL_JoystickID id)
+{
+  struct SDL_Gamepad *g;
+  void *pad = s2_pad_open(id);
+  if (!pad) { SDL_SetError("%s", s2_get_error()); return NULL; }
+  g = calloc(1, sizeof *g);
+  if (!g) { s2_pad_close(pad); SDL_OutOfMemory(); return NULL; }
+  g->pad = pad; g->id = id;
+  return g;
+}
+void SDL_CloseJoystick(SDL_Joystick *j) { SDL_CloseGamepad((SDL_Gamepad *)j); }
+void SDL_CloseGamepad(SDL_Gamepad *g) { if (g) { s2_pad_close(g->pad); free(g); } }
+bool SDL_JoystickConnected(SDL_Joystick *j) { return j && s2_pad_attached(PAD_OF(j)->pad); }
+bool SDL_GamepadConnected(SDL_Gamepad *g) { return g && s2_pad_attached(g->pad); }
+SDL_Joystick *SDL_GetGamepadJoystick(SDL_Gamepad *g) { return (SDL_Joystick *)g; }
 SDL_PropertiesID SDL_GetGamepadProperties(SDL_Gamepad *g) { (void)g; return 0; }
-const char *SDL_GetJoystickName(SDL_Joystick *j) { (void)j; return NULL; }
-const char *SDL_GetJoystickNameForID(SDL_JoystickID id) { (void)id; return NULL; }
+const char *SDL_GetJoystickName(SDL_Joystick *j) { return j ? s2_pad_name(PAD_OF(j)->pad) : NULL; }
+const char *SDL_GetJoystickNameForID(SDL_JoystickID id) { return s2_pad_name_for_id(id); }
 const char *SDL_GetJoystickPath(SDL_Joystick *j) { (void)j; return NULL; }
 const char *SDL_GetJoystickPathForID(SDL_JoystickID id) { (void)id; return NULL; }
-const char *SDL_GetJoystickSerial(SDL_Joystick *j) { (void)j; return NULL; }
-SDL_GUID SDL_GetJoystickGUID(SDL_Joystick *j) { SDL_GUID g; (void)j; memset(&g, 0, sizeof g); return g; }
-SDL_GUID SDL_GetJoystickGUIDForID(SDL_JoystickID id) { SDL_GUID g; (void)id; memset(&g, 0, sizeof g); return g; }
-SDL_JoystickType SDL_GetJoystickType(SDL_Joystick *j) { (void)j; return SDL_JOYSTICK_TYPE_UNKNOWN; }
-SDL_JoystickType SDL_GetJoystickTypeForID(SDL_JoystickID id) { (void)id; return SDL_JOYSTICK_TYPE_UNKNOWN; }
+const char *SDL_GetJoystickSerial(SDL_Joystick *j) { return j ? s2_pad_serial(PAD_OF(j)->pad) : NULL; }
+SDL_GUID SDL_GetJoystickGUIDForID(SDL_JoystickID id) { SDL_GUID g; s2_pad_guid_for_id(id, g.data); return g; }
+SDL_GUID SDL_GetJoystickGUID(SDL_Joystick *j) { SDL_GUID g; if (j) return SDL_GetJoystickGUIDForID(PAD_OF(j)->id); memset(&g, 0, sizeof g); return g; }
+SDL_JoystickType SDL_GetJoystickType(SDL_Joystick *j) { return j ? SDL_JOYSTICK_TYPE_GAMEPAD : SDL_JOYSTICK_TYPE_UNKNOWN; }
+SDL_JoystickType SDL_GetJoystickTypeForID(SDL_JoystickID id) { return SDL_IsGamepad(id) ? SDL_JOYSTICK_TYPE_GAMEPAD : SDL_JOYSTICK_TYPE_UNKNOWN; }
 SDL_PowerState SDL_GetJoystickPowerInfo(SDL_Joystick *j, int *p) { (void)j; if (p) *p = -1; return SDL_POWERSTATE_UNKNOWN; }
-int SDL_GetNumJoystickAxes(SDL_Joystick *j) { (void)j; return 0; }
-int SDL_GetNumJoystickButtons(SDL_Joystick *j) { (void)j; return 0; }
+int SDL_GetNumJoystickAxes(SDL_Joystick *j) { return j ? SDL_GAMEPAD_AXIS_COUNT : 0; }
+int SDL_GetNumJoystickButtons(SDL_Joystick *j) { return j ? 15 : 0; }
 int SDL_GetNumJoystickHats(SDL_Joystick *j) { (void)j; return 0; }
-Sint16 SDL_GetJoystickAxis(SDL_Joystick *j, int a) { (void)j; (void)a; return 0; }
+Sint16 SDL_GetJoystickAxis(SDL_Joystick *j, int a) { return j ? (Sint16)s2_pad_axis(PAD_OF(j)->pad, a) : 0; }
 bool SDL_RumbleJoystick(SDL_Joystick *j, Uint16 a, Uint16 b, Uint32 c) { (void)j; (void)a; (void)b; (void)c; return false; }
 void SDL_SetJoystickEventsEnabled(bool e) { (void)e; }
 void SDL_SetGamepadEventsEnabled(bool e) { (void)e; }
@@ -836,21 +889,45 @@ bool SDL_SetJoystickVirtualButton(SDL_Joystick *j, int b, bool d) { (void)j; (vo
 bool SDL_SetJoystickVirtualHat(SDL_Joystick *j, int h, Uint8 v) { (void)j; (void)h; (void)v; return false; }
 bool SDL_SetJoystickVirtualTouchpad(SDL_Joystick *j, int t, int f, bool d, float x, float y, float p) { (void)j; (void)t; (void)f; (void)d; (void)x; (void)y; (void)p; return false; }
 bool SDL_SendJoystickVirtualSensorData(SDL_Joystick *j, SDL_SensorType t, Uint64 ts, const float *d, int n) { (void)j; (void)t; (void)ts; (void)d; (void)n; return false; }
-const char *SDL_GetGamepadName(SDL_Gamepad *g) { (void)g; return NULL; }
-const char *SDL_GetGamepadNameForID(SDL_JoystickID id) { (void)id; return NULL; }
+const char *SDL_GetGamepadName(SDL_Gamepad *g) { return g ? s2_pad_name(g->pad) : NULL; }
+const char *SDL_GetGamepadNameForID(SDL_JoystickID id) { return s2_pad_name_for_id(id); }
 const char *SDL_GetGamepadPath(SDL_Gamepad *g) { (void)g; return NULL; }
 const char *SDL_GetGamepadPathForID(SDL_JoystickID id) { (void)id; return NULL; }
-const char *SDL_GetGamepadSerial(SDL_Gamepad *g) { (void)g; return NULL; }
+const char *SDL_GetGamepadSerial(SDL_Gamepad *g) { return g ? s2_pad_serial(g->pad) : NULL; }
 Uint64 SDL_GetGamepadSteamHandle(SDL_Gamepad *g) { (void)g; return 0; }
-SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad *g) { (void)g; return SDL_GAMEPAD_TYPE_UNKNOWN; }
-SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID id) { (void)id; return SDL_GAMEPAD_TYPE_UNKNOWN; }
-SDL_GamepadType SDL_GetRealGamepadType(SDL_Gamepad *g) { (void)g; return SDL_GAMEPAD_TYPE_UNKNOWN; }
-SDL_GamepadType SDL_GetRealGamepadTypeForID(SDL_JoystickID id) { (void)id; return SDL_GAMEPAD_TYPE_UNKNOWN; }
-const char *SDL_GetGamepadStringForType(SDL_GamepadType t) { (void)t; return NULL; }
+SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad *g) { return g ? pad_type3(s2_pad_type(g->pad)) : SDL_GAMEPAD_TYPE_UNKNOWN; }
+SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID id) { return SDL_IsGamepad(id) ? pad_type3(s2_pad_type_for_id(id)) : SDL_GAMEPAD_TYPE_UNKNOWN; }
+SDL_GamepadType SDL_GetRealGamepadType(SDL_Gamepad *g) { return SDL_GetGamepadType(g); }
+SDL_GamepadType SDL_GetRealGamepadTypeForID(SDL_JoystickID id) { return SDL_GetGamepadTypeForID(id); }
+const char *SDL_GetGamepadStringForType(SDL_GamepadType t)
+{
+  static const char *const names[] = { NULL, "standard", "xbox360", "xboxone", "ps3", "ps4", "ps5",
+    "switchpro", "joyconleft", "joyconright", "joyconpair", "gamecube", "steam" };
+  return t >= 0 && t < (int)(sizeof names / sizeof names[0]) ? names[t] : NULL;
+}
 SDL_PowerState SDL_GetGamepadPowerInfo(SDL_Gamepad *g, int *p) { (void)g; if (p) *p = -1; return SDL_POWERSTATE_UNKNOWN; }
-Sint16 SDL_GetGamepadAxis(SDL_Gamepad *g, SDL_GamepadAxis a) { (void)g; (void)a; return 0; }
-bool SDL_GetGamepadButton(SDL_Gamepad *g, SDL_GamepadButton b) { (void)g; (void)b; return false; }
-SDL_GamepadButtonLabel SDL_GetGamepadButtonLabel(SDL_Gamepad *g, SDL_GamepadButton b) { (void)g; (void)b; return SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN; }
+Sint16 SDL_GetGamepadAxis(SDL_Gamepad *g, SDL_GamepadAxis a)
+{
+  return g && a >= 0 && a < SDL_GAMEPAD_AXIS_COUNT ? (Sint16)s2_pad_axis(g->pad, a) : 0;
+}
+bool SDL_GetGamepadButton(SDL_Gamepad *g, SDL_GamepadButton b)
+{
+  return g && b >= 0 && b <= SDL_GAMEPAD_BUTTON_MISC1 && s2_pad_button(g->pad, b);
+}
+/* the face buttons' names, as SDL 3 gives them for each kind of pad */
+SDL_GamepadButtonLabel SDL_GetGamepadButtonLabel(SDL_Gamepad *g, SDL_GamepadButton b)
+{
+  static const SDL_GamepadButtonLabel
+    xbox[4] = { SDL_GAMEPAD_BUTTON_LABEL_A, SDL_GAMEPAD_BUTTON_LABEL_B, SDL_GAMEPAD_BUTTON_LABEL_X, SDL_GAMEPAD_BUTTON_LABEL_Y },
+    ps[4] = { SDL_GAMEPAD_BUTTON_LABEL_CROSS, SDL_GAMEPAD_BUTTON_LABEL_CIRCLE, SDL_GAMEPAD_BUTTON_LABEL_SQUARE, SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE },
+    nintendo[4] = { SDL_GAMEPAD_BUTTON_LABEL_B, SDL_GAMEPAD_BUTTON_LABEL_A, SDL_GAMEPAD_BUTTON_LABEL_Y, SDL_GAMEPAD_BUTTON_LABEL_X };
+  SDL_GamepadType t;
+  if (!g || b < SDL_GAMEPAD_BUTTON_SOUTH || b > SDL_GAMEPAD_BUTTON_NORTH) return SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+  t = SDL_GetGamepadType(g);
+  if (t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5) return ps[b];
+  if (t >= SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO && t <= SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR) return nintendo[b];
+  return xbox[b];
+}
 int SDL_GetNumGamepadTouchpads(SDL_Gamepad *g) { (void)g; return 0; }
 int SDL_GetNumGamepadTouchpadFingers(SDL_Gamepad *g, int t) { (void)g; (void)t; return 0; }
 bool SDL_GamepadHasSensor(SDL_Gamepad *g, SDL_SensorType t) { (void)g; (void)t; return false; }

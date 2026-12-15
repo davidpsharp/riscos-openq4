@@ -1,0 +1,4 @@
+USBJoystick 0.26, Richard Walker's USB joystick module (Apache-2.0): the GitLab CI
+release of gitlab.riscosopen.org/rwalker/usbjoystick, as riscos-flycast ships it
+(riscos/app/usbjoystick). package.sh puts it in !ioquake3, and its licence at the end
+of Licences; !Run loads it if !System hasn't a copy of 0.26 or later.

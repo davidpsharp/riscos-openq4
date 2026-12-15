@@ -38,11 +38,14 @@ $CC $CFLAGS -include $STAGE/include/sdl3_rename.h -I$H/include -I$H -c $H/shim.c
 if $NM -g --defined-only $O/obj/shim.o | awk '$3 ~ /^SDL_/' | grep -q .; then
   echo "shim.o still defines SDL_ names" >&2; exit 1
 fi
-$CC $CFLAGS -I$RISCOS_DEVKIT/include/SDL2 -I$RISCOS_DEVKIT/include -I$H -c $H/bridge.c -o $O/obj/bridge.o
-$NM -u $O/obj/bridge.o | awk '$2 ~ /^SDL_/ { print $2 }' | sort -u > $O/gen/sdl2-used.txt
+# riscospads (USBJoystick's pads as SDL 2 game controllers) is SDL 2 code too, called from bridge.c
+P=riscos/riscospads
+$CC $CFLAGS -I$RISCOS_DEVKIT/include/SDL2 -I$RISCOS_DEVKIT/include -I$H -I$P -c $H/bridge.c -o $O/obj/bridge.o
+$CC $CFLAGS -I$RISCOS_DEVKIT/include/SDL2 -I$RISCOS_DEVKIT/include -I$P -c $P/riscos_pads.c -o $O/obj/riscos_pads.o
+$NM -u $O/obj/bridge.o $O/obj/riscos_pads.o | awk '$2 ~ /^SDL_/ { print $2 }' | sort -u > $O/gen/sdl2-used.txt
 rm -f $STAGE/lib/libSDL3.a $STAGE/lib/libSDL2r.a $STAGE/lib/libopenalr.a
-arm-riscos-gnueabihf-ar rcs $STAGE/lib/libSDL3.a $O/obj/shim.o $O/obj/bridge.o
+arm-riscos-gnueabihf-ar rcs $STAGE/lib/libSDL3.a $O/obj/shim.o $O/obj/bridge.o $O/obj/riscos_pads.o
 rm -rf $STAGE/include/SDL3
 cp -R $H/include/SDL3 $STAGE/include/
-echo "$(wc -l < $O/gen/sdl3-symbols.txt) SDL 3 functions renamed SDL3_x; bridge.c calls $(wc -l < $O/gen/sdl2-used.txt) of SDL 2's"
+echo "$(wc -l < $O/gen/sdl3-symbols.txt) SDL 3 functions renamed SDL3_x; bridge.c and riscos_pads.c call $(wc -l < $O/gen/sdl2-used.txt) of SDL 2's"
 ls -l $STAGE/lib

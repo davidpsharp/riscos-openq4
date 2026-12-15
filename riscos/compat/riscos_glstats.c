@@ -70,10 +70,21 @@ static int enabled(void)
   return on;
 }
 static void tile_alloc_unset(void);
+/* the time between frames, smoothed (ms; 1000 before the second frame): the menus show the
+   desktop's pointer while it is long (in_riscosMenuPointer 2, sdl3_backend.cpp) */
+static float frame_ms = 1000.0f;
+unsigned riscos_frame_ms(void) { return (unsigned)frame_ms; }
 /* every swap (sdl3shim), stats or not */
 void riscos_gl_swapped(void)
 {
   static unsigned swaps;
+  static uint64_t last;
+  uint64_t t = now_us();
+  if (last) {
+    float ms = (t - last) / 1000.0f;
+    frame_ms = swaps <= 2 ? ms : frame_ms * 0.8f + ms * 0.2f;
+  }
+  last = t;
   if (swaps < 10 && ++swaps == 10)
     tile_alloc_unset();
 }

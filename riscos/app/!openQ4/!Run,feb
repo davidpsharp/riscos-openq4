@@ -31,6 +31,11 @@ RMEnsure StreamManager 0.03 IfThere System:Modules.StreamMan Then RMLoad System:
 RMEnsure SharedSoundBuffer 0.07 IfThere System:Modules.SSBuffer Then RMLoad System:Modules.SSBuffer
 RMEnsure DigitalRenderer 0.55 IfThere System:Modules.DRenderer Then RMLoad System:Modules.DRenderer
 
+| Game pads: Richard Walker's USBJoystick, from !System if it's there, else the app's copy.
+| "Set openQ4$NoJoystick 1" first: no pads.
+If "<openQ4$NoJoystick>"="" Then RMEnsure USBJoystick 0.26 IfThere System:Modules.USBJoystick Then RMLoad System:Modules.USBJoystick
+If "<openQ4$NoJoystick>"="" Then RMEnsure USBJoystick 0.26 RMLoad <openQ4$Dir>.USBJoystick
+
 | Settings and saves in !openQ4.home for now (absolute: RISC OS has one current directory for
 | the whole machine. "|<" keeps the variable unexpanded; UnixLib expands it.)
 Set XDG_DATA_HOME /|<openQ4$Dir>/home

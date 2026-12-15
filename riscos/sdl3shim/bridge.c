@@ -1,12 +1,12 @@
 /* RISC OS port, copyright David Sharp 2026. GPL-3.0 (see openq4/LICENSE). */
-/* The SDL 2 side of the SDL3 shim: compiled with SDL 2's headers and sdl2_rename.h, so each
-   SDL_x here is the renamed SDL2_x in libSDL2r.a. See s2bridge.h. */
-/* sdl2_rename.h is force-included by build.sh (-include). */
+/* The SDL 2 side of the SDL3 shim: compiled with SDL 2's headers, so each SDL_x here is SDL 2's,
+   in the shared libSDL2-2.0.so.0 from !MesaLibs. See s2bridge.h. */
 #include <SDL.h>
 #include <SDL_syswm.h>
 #include <stdlib.h>
 #include <string.h>
 #include "s2bridge.h"
+#include "riscos_pads.h"
 
 static char *dup_and_free(char *s)
 {
@@ -17,9 +17,14 @@ static char *dup_and_free(char *s)
 
 int s2_init(uint32_t flags) { return SDL_Init(flags); }
 int s2_init_sub(uint32_t flags) { return SDL_InitSubSystem(flags); }
-void s2_quit_sub(uint32_t flags) { SDL_QuitSubSystem(flags); }
+void s2_quit_sub(uint32_t flags)
+{
+  /* riscospads' virtual pads go before SDL's joysticks do */
+  if (flags & (SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER)) RISCOS_Pads_Quit();
+  SDL_QuitSubSystem(flags);
+}
 uint32_t s2_was_init(uint32_t flags) { return SDL_WasInit(flags); }
-void s2_quit(void) { SDL_Quit(); }
+void s2_quit(void) { RISCOS_Pads_Quit(); SDL_Quit(); }
 const char *s2_get_error(void) { return SDL_GetError(); }
 void s2_set_error(const char *msg) { SDL_SetError("%s", msg); }
 void s2_clear_error(void) { SDL_ClearError(); }
@@ -113,8 +118,12 @@ void s2_pump_events(void) { SDL_PumpEvents(); }
 
 int s2_poll_event(s2_event *o)
 {
+  /* USBJoystick's pads come and go once each time the events are read (a frame), before the
+     first: SDL's events for them follow */
+  static int drained = 1;
   SDL_Event e;
-  if (!SDL_PollEvent(&e)) return 0;
+  if (drained) { RISCOS_Pads_Poll(); drained = 0; }
+  if (!SDL_PollEvent(&e)) { drained = 1; return 0; }
   memset(o, 0, sizeof *o);
   o->timestamp_ms = e.common.timestamp;
   switch (e.type) {
@@ -157,6 +166,20 @@ int s2_poll_event(s2_event *o)
     break;
   case SDL_DROPFILE:
     o->kind = S2_EV_DROPFILE; o->window = e.drop.windowID; o->file = dup_and_free(e.drop.file);
+    break;
+  case SDL_CONTROLLERDEVICEADDED:     /* which: a device index, not an instance id */
+    o->kind = S2_EV_PAD_ADDED; o->which = (uint32_t)SDL_JoystickGetDeviceInstanceID(e.cdevice.which) + 1;
+    break;
+  case SDL_CONTROLLERDEVICEREMOVED:
+    o->kind = S2_EV_PAD_REMOVED; o->which = (uint32_t)e.cdevice.which + 1;
+    break;
+  case SDL_CONTROLLERBUTTONDOWN: case SDL_CONTROLLERBUTTONUP:
+    o->kind = S2_EV_PAD_BUTTON; o->which = (uint32_t)e.cbutton.which + 1;
+    o->button = e.cbutton.button; o->down = e.cbutton.state == SDL_PRESSED;
+    break;
+  case SDL_CONTROLLERAXISMOTION:
+    o->kind = S2_EV_PAD_AXIS; o->which = (uint32_t)e.caxis.which + 1;
+    o->button = e.caxis.axis; o->data1 = e.caxis.value;
     break;
   default: o->kind = S2_EV_NONE; break;
   }
@@ -210,3 +233,62 @@ void s2_free_surface(void *s) { SDL_FreeSurface(s); }
 void *s2_texture_from_surface(void *r, void *s) { return SDL_CreateTextureFromSurface(r, s); }
 void s2_destroy_texture(void *t) { SDL_DestroyTexture(t); }
 int s2_texture_size(void *t, int *w, int *h) { return SDL_QueryTexture(t, NULL, NULL, w, h); }
+
+/* ---- game pads (s2bridge.h) ---- */
+static int pad_index(uint32_t id)
+{
+  int i, n = SDL_NumJoysticks();
+  for (i = 0; i < n; i++)
+    if ((uint32_t)SDL_JoystickGetDeviceInstanceID(i) + 1 == id) return i;
+  return -1;
+}
+int s2_pad_ids(uint32_t *ids, int max)
+{
+  int i, n = SDL_NumJoysticks(), k = 0;
+  for (i = 0; i < n && k < max; i++)
+    if (SDL_IsGameController(i)) ids[k++] = (uint32_t)SDL_JoystickGetDeviceInstanceID(i) + 1;
+  return k;
+}
+void *s2_pad_open(uint32_t id)
+{
+  int i = pad_index(id);
+  if (i < 0 || !SDL_IsGameController(i)) { SDL_SetError("No game pad %u", (unsigned)id); return NULL; }
+  return SDL_GameControllerOpen(i);
+}
+void s2_pad_close(void *pad) { SDL_GameControllerClose(pad); }
+int s2_pad_attached(void *pad) { return SDL_GameControllerGetAttached(pad); }
+const char *s2_pad_name(void *pad) { return SDL_GameControllerName(pad); }
+const char *s2_pad_name_for_id(uint32_t id) { int i = pad_index(id); return i < 0 ? NULL : SDL_GameControllerNameForIndex(i); }
+void s2_pad_guid_for_id(uint32_t id, uint8_t guid[16])
+{
+  int i = pad_index(id);
+  memset(guid, 0, 16);
+  if (i >= 0) { SDL_JoystickGUID g = SDL_JoystickGetDeviceGUID(i); memcpy(guid, g.data, 16); }
+}
+const char *s2_pad_serial(void *pad) { return SDL_GameControllerGetSerial(pad); }
+/* riscospads' pads are virtual joysticks, which SDL 2 types as SDL_CONTROLLER_TYPE_VIRTUAL; their
+   USB vendor and product say what they are (for the game's button names) */
+static int pad_type(int type, int vendor, int product)
+{
+  if (type != SDL_CONTROLLER_TYPE_VIRTUAL) return type;
+  switch (vendor) {
+  case 0x054c: return product == 0x0268 ? SDL_CONTROLLER_TYPE_PS3 :
+                      product == 0x0ce6 || product == 0x0df2 ? SDL_CONTROLLER_TYPE_PS5 : SDL_CONTROLLER_TYPE_PS4;
+  case 0x057e: return SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO;
+  case 0x045e: return product == 0x028e || product == 0x028f || product == 0x02a1 || product == 0x0719 ?
+                      SDL_CONTROLLER_TYPE_XBOX360 : SDL_CONTROLLER_TYPE_XBOXONE;
+  default: return SDL_CONTROLLER_TYPE_UNKNOWN;
+  }
+}
+int s2_pad_type(void *pad)
+{
+  return pad_type(SDL_GameControllerGetType(pad), SDL_GameControllerGetVendor(pad), SDL_GameControllerGetProduct(pad));
+}
+int s2_pad_type_for_id(uint32_t id)
+{
+  int i = pad_index(id);
+  if (i < 0) return SDL_CONTROLLER_TYPE_UNKNOWN;
+  return pad_type(SDL_GameControllerTypeForIndex(i), SDL_JoystickGetDeviceVendor(i), SDL_JoystickGetDeviceProduct(i));
+}
+int s2_pad_axis(void *pad, int axis) { return SDL_GameControllerGetAxis(pad, (SDL_GameControllerAxis)axis); }
+int s2_pad_button(void *pad, int button) { return SDL_GameControllerGetButton(pad, (SDL_GameControllerButton)button); }

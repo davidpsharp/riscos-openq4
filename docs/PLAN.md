@@ -280,3 +280,27 @@ imports only the 100 SDL 2 functions bridge.c calls. Meson cached the old pkg-co
 - Lost: the Info window's Website row (patch 09), which riscos-mesa's SDL doesn't have.
 - Careful: `+set r_fullscreen 1` is archived like g_autoSkipCinematics; the full-screen test left it
   in socrates' config and the next run timed full screen (27.6 fps). Reset there.
+
+### 0.1.13: USB game pads, the game's own menu pointer (2026-12-15)
+- **Pads.** riscos-quake3's riscospads (copied into riscos/riscospads, zlib) makes each pad
+  USBJoystick 0.26 has into an SDL 2 game controller, through SDL 2's virtual joysticks. It's SDL 2
+  code, so it is built beside bridge.c, and `RISCOS_Pads_Poll` runs before the first event each time
+  the events are read. The shim's SDL 3 gamepad calls now reach SDL 2's game controllers: ids are
+  SDL 2 instance ids + 1, as SDL 3 has no id 0. Button and axis numbers are the same in both. An
+  SDL_Gamepad is the shim's own, and doubles as its SDL_Joystick. The type comes from USB vendor and
+  product, since SDL 2 calls a virtual pad VIRTUAL. That type picks the face buttons' labels.
+  !Run loads USBJoystick (from !System, else the app's copy; openQ4$NoJoystick skips it), and
+  package.sh adds it and its Apache-2.0 licence.
+  - RoMac with `RUNWAY_HID_FAKE=1`: "opened SDL gamepad 'Runway test pad'", and it became the
+    active controller. Its sweeping X axis arrived as SDL 3 axis events, and button A as a button
+    event (a temporary log, since removed). Not yet tried with a real pad on a Pi.
+- **Menu pointer.** `in_riscosMenuPointer` replaces in_riscosPointer, whose saved 1 would have kept
+  the old default. 0 is the game's cursor (the desktop pointer hidden over the window, as Quake 3's
+  port does). 1 is the desktop's pointer. 2, the default, chooses by frame time: the desktop's
+  while frames take over 110 ms, the game's once under 60 ms. The frame time is smoothed in
+  riscos_gl_swapped.
+  - socrates: the main menu is at 1-5 fps from about 17 to 38 s after start, then 40-44 fps. Over
+    the window, OS_Byte 106 read shape 1 (desktop pointer) until 38 s and 0 (hidden, the game's
+    cursor drawn) after that. Away from the window it reads 1.
+  - `rr mouse x y` takes the last screenshot's coordinates: after `screenshot --small` they are
+    half scale.

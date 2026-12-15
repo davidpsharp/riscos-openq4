@@ -11,7 +11,8 @@
 /* Neutral event: what shim.c turns into an SDL 3 event. */
 enum {
   S2_EV_NONE = 0, S2_EV_QUIT, S2_EV_KEY, S2_EV_TEXT, S2_EV_EDIT, S2_EV_MOTION, S2_EV_BUTTON,
-  S2_EV_WHEEL, S2_EV_WINDOW, S2_EV_LOWMEM, S2_EV_TERMINATING, S2_EV_DROPFILE
+  S2_EV_WHEEL, S2_EV_WINDOW, S2_EV_LOWMEM, S2_EV_TERMINATING, S2_EV_DROPFILE,
+  S2_EV_PAD_ADDED, S2_EV_PAD_REMOVED, S2_EV_PAD_BUTTON, S2_EV_PAD_AXIS  /* which: pad id; button: button or axis; data1: axis value */
 };
 /* S2_EV_WINDOW subtypes (SDL 2's SDL_WindowEventID values). */
 enum {
@@ -34,6 +35,22 @@ typedef struct s2_event {
   char text[64];        /* text input / editing; drop file path is malloc'd in file */
   char *file;
 } s2_event;
+
+/* Game pads: SDL 2's game controllers, which are USBJoystick's pads through riscos/riscospads.
+   A pad's id is its SDL 2 instance id + 1 (SDL 3's ids start at 1). SDL 2's button and axis
+   numbers are SDL 3's for every button and axis SDL 2 has. */
+int s2_pad_ids(uint32_t *ids, int max);       /* the game controllers; returns how many */
+void *s2_pad_open(uint32_t id);               /* SDL_GameController *, or NULL */
+void s2_pad_close(void *pad);
+int s2_pad_attached(void *pad);
+const char *s2_pad_name(void *pad);
+const char *s2_pad_name_for_id(uint32_t id);
+void s2_pad_guid_for_id(uint32_t id, uint8_t guid[16]);
+const char *s2_pad_serial(void *pad);
+int s2_pad_type(void *pad);                   /* SDL 2's SDL_GameControllerType */
+int s2_pad_type_for_id(uint32_t id);
+int s2_pad_axis(void *pad, int axis);
+int s2_pad_button(void *pad, int button);
 
 typedef struct s2_mode { uint32_t format; int w, h, refresh; } s2_mode;
 

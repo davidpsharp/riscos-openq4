@@ -20,6 +20,8 @@ extra=$(comm -23 $B/sdl2-imports.txt /work/build/riscos-sdl3shim/gen/sdl2-used.t
 arm-riscos-gnueabihf-strip -o "$A/openQ4,e1f" $B/openQ4-client_arm
 cp "$RISCOS_DEVKIT/riscos/PThrTicker,ffa" "$A/"
 cp "$RISCOS_DEVKIT/riscos/!MesaLibs/DAClamp,ffc" "$A/"
+# USBJoystick (game pads; Apache-2.0), which !Run loads if !System hasn't 0.26 or later
+cp riscos/usbjoystick/USBJoystick,ffa "$A/"
 # openQ4's own content: pak0 (menus, HUD, fonts), built by Meson. pak1 (precomputed light grids
 # for multiplayer maps and two single-player maps; the engine builds them itself when missing)
 # and pak2 (650 MB of loading-screen pictures; the retail ones are used instead) are left out.
@@ -33,3 +35,4 @@ ls -l "$A" "$A/baseoq4"
 cp openq4/LICENSING.md "$A/Licensing,fff"
 mkdir -p "$A/Licences"
 for f in openq4/LICENSES/*; do b=$(basename "$f"); cp "$f" "$A/Licences/${b%.*},fff"; done
+cp riscos/usbjoystick/LICENSE "$A/Licences/USBJoystick,fff"

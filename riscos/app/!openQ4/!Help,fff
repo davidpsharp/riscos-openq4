@@ -7,7 +7,7 @@ engine and game code for the retail game, ported to RISC OS 5. Ported by David S
 Home page: https://davidsharp.com/riscos/openq4
 Contact (questions, bug reports): https://davidsharp.com/contact/
 
-Version 0.1.12, a test release. It plays the single-player game: on RoMac at about
+Version 0.1.13, a test release. It plays the single-player game: on RoMac at about
 40 frames a second, and on a Raspberry Pi 4 at about 25-35 frames a second (smaller,
 compressed textures, no shadows and no heat haze or glass refraction there, chosen by itself).
 A map takes about 1.5 minutes to load on a Pi 4, longer the first time (it makes its caches).
@@ -18,6 +18,15 @@ menus doesn't last. To choose them yourself, *Set openQ4$Machine none before sta
 
 A small Loading window shows how far start-up has got until the game's own window opens
 (*Set openQ4$NoLoading 1 before starting it to do without).
+
+Game pads: USB pads work through Richard Walker's USBJoystick module, which !openQ4 loads
+(from !System if a copy of 0.26 or later is there, else its own). Plug the pad in before or
+while the game runs. *Set openQ4$NoJoystick 1 before starting it to do without.
+
+The pointer over the menus: while they draw slowly (the main menu's first few seconds on a Pi 4)
+the desktop's pointer shows, so it keeps up with the mouse; once they are quick, the game's own
+pointer takes over. To keep one or the other, type in the game's console
+seta in_riscosMenuPointer 0 (the game's), 1 (the desktop's) or 2 (the one that keeps up).
 
 Settings and saved games are kept in !openQ4.home: an update from PackMan leaves them alone.
 

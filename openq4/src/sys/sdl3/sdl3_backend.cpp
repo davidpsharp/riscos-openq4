@@ -1288,13 +1288,39 @@ static void SDL3_InvalidateMenuMouseRouting(void) {
 }
 
 #ifdef __riscos__
-// RISC OS port: over the menus, the desktop's pointer, which moves at once, rather than the game's
-// cursor, which moves only as often as the menus draw (1-3 times a second on a Pi 4 while a menu
-// first animates). The game's cursor stays where the mouse is captured (screens in the world).
-idCVar in_riscosPointer( "in_riscosPointer", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
-	"RISC OS: show the desktop's pointer over the menus instead of the game's cursor" );
+// RISC OS port: over the menus, the desktop's pointer moves at once; the game's cursor moves only
+// as often as the menus draw (1-5 times a second on a Pi 4 for the first ~15 s while the main menu
+// loads, 40+ after). 2 (the default) shows the desktop's pointer while frames are slow (under
+// about 10 a second) and the game's cursor, with the desktop's hidden over the window, once they
+// are quick, as Quake 3's port does. The game's cursor stays where the mouse is captured.
+// (in_riscosPointer, its boolean forerunner, may still be in saved settings; it is no longer read.)
+idCVar in_riscosMenuPointer( "in_riscosMenuPointer", "2", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
+	"RISC OS: the pointer over the menus: 0 the game's cursor, 1 the desktop's pointer, "
+	"2 the desktop's while the menus draw slowly, else the game's", 0, 2 );
+extern "C" unsigned riscos_frame_ms( void );
+static void SDL3_UpdateCursorVisibility(void);
 bool Sys_MenuUsesSystemPointer( void ) {
-	return in_riscosPointer.GetBool() && s_sdlWindow != NULL && !SDL3_IsMouseCaptured();
+	static bool slow = true;
+	if ( s_sdlWindow == NULL || SDL3_IsMouseCaptured() ) {
+		return false;
+	}
+	switch ( in_riscosMenuPointer.GetInteger() ) {
+		case 0: return false;
+		case 1: return true;
+		default: break;
+	}
+	// with some hysteresis, so that a frame rate near the line doesn't swap pointers back and forth
+	const unsigned ms = riscos_frame_ms();
+	const bool wasSlow = slow;
+	if ( slow && ms < 60 ) {
+		slow = false;
+	} else if ( !slow && ms > 110 ) {
+		slow = true;
+	}
+	if ( slow != wasSlow ) {
+		SDL3_UpdateCursorVisibility();	// show or hide the desktop's pointer now, not at the next event
+	}
+	return slow;
 }
 #endif
 
