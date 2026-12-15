@@ -12,6 +12,11 @@ rm -rf "$A"
 mkdir -p "$A"
 cp -r riscos/app/!openQ4/. "$A"/
 # a mixed program (Mesa from !MesaLibs), so it stays an ELF file (&E1F), stripped; !SharedLibs runs it
+# SDL_x calls must reach shared SDL 2 only from the shim's bridge: one from anywhere else is an
+# SDL 3 call that missed sdl3_rename.h and would land in SDL 2's function of the same name.
+arm-riscos-gnueabihf-nm -D --undefined-only $B/openQ4-client_arm | awk '$2 ~ /^SDL_/ { print $2 }' | sort -u > $B/sdl2-imports.txt
+extra=$(comm -23 $B/sdl2-imports.txt /work/build/riscos-sdl3shim/gen/sdl2-used.txt)
+[ -z "$extra" ] || { echo "SDL 2 functions called from outside the shim's bridge (missed sdl3_rename.h?): $extra" >&2; exit 1; }
 arm-riscos-gnueabihf-strip -o "$A/openQ4,e1f" $B/openQ4-client_arm
 cp "$RISCOS_DEVKIT/riscos/PThrTicker,ffa" "$A/"
 cp "$RISCOS_DEVKIT/riscos/!MesaLibs/DAClamp,ffc" "$A/"

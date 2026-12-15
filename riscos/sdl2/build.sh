@@ -55,4 +55,3 @@ fi
 make -C $B/build -j"$(nproc)" >/dev/null
 make -C $B/build install >/dev/null
 ls -l $STAGE/lib/libSDL2.a
-riscos/sdl3shim/build.sh   # the shim carries its own renamed copy of this libSDL2.a

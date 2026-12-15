@@ -4,7 +4,7 @@ Quake 4, played with [openQ4](https://github.com/themuffinator/openQ4) (open-sou
 game code for the retail game), ported to RISC OS 5. It draws with the GPU through RISC3D: on
 RoMac, RISC OS on Linux, or a Raspberry Pi 4 with V3DRender. Ported by David Sharp.
 
-Status: 0.1.11, a test release. It plays the single-player campaign: about 40 frames a second
+Status: 0.1.12, a test release. It plays the single-player campaign: about 40 frames a second
 on RoMac and 25-35 on a Pi 4 (smaller, compressed textures, no shadows or post-process effects
 there).
 
@@ -23,17 +23,18 @@ Settings and saved games go in `!openQ4.home`, which updates leave alone.
 ## Building
 Cross-built in Docker with GCCSDK (GCC 10) and clang 18. See `docs/PLAN.md`:
 
-    docker build --platform linux/amd64 -t openq4-riscos-26 riscos/docker
-    riscos/sdk.sh riscos/sdl2/build.sh
+    docker build --platform linux/amd64 -t openq4-riscos-28 riscos/docker
     riscos/sdk.sh riscos/sdl3shim/build.sh
     riscos/sdk.sh riscos/configure.sh
     riscos/sdk.sh sh -c 'ninja -C build/meson'
     riscos/sdk.sh riscos/package.sh
     riscos/release.sh          # build/openQ4-riscos-<VERSION>.zip
 
-It's a "mixed" program: UnixLib, libstdc++, SDL and OpenAL are linked in, and Mesa (OpenGL, EGL
-and the Pi's GPU driver) is loaded at run time from `!MesaLibs` through `!SharedLibs`. The image
-builds on riscos-doom3's `doom3-riscos-26`. Test on RoMac with `tools/q4run`, on a Pi 4 with
+It's a "mixed" program: UnixLib, libstdc++ and zlib are linked in, and Mesa (OpenGL, EGL and the
+Pi's GPU driver), SDL 2 and OpenAL are loaded at run time from `!MesaLibs` through `!SharedLibs`,
+so a newer `!MesaLibs` reaches openQ4 without a rebuild. openQ4 is written for SDL 3: the shim in
+`riscos/sdl3shim` puts SDL 3's API on SDL 2 (its functions are renamed `SDL3_*`, so that `SDL_*`
+stays SDL 2's). The image builds on riscos-doom3's `doom3-riscos-28`. Test on RoMac with `tools/q4run`, on a Pi 4 with
 `tools/q4pi` and `tools/q4pi-speeds`.
 
 ## Licence

@@ -1,3 +1,11 @@
+# SDL 2: no longer built here (since 0.1.12)
+
+openQ4 0.1.12 and later use riscos-mesa's SDL 2 shared from `!MesaLibs` (libSDL2-2.0.so.0), with
+OpenAL (libopenal.so.1), through the SDL3 shim (`riscos/sdl3shim`). This directory is kept as the
+record of the static build openQ4 used up to 0.1.11 and of the patches it carried; `build.sh`
+still builds it, but nothing links it. Only `patches/09` (the Info window's Website row) was
+still needed on top of riscos-mesa 040172a, and the shared SDL doesn't have it.
+
 # SDL 2.32 for the RISC OS port
 
 openQ4 links SDL 2.32.10 with riscos-mesa's RISC OS drivers, built here from
