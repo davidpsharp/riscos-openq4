@@ -951,7 +951,7 @@ static void SDL3_SetAppMetadataDefaults(void) {
 	SDL_SetHint("SDL_RISCOS_APP_PURPOSE", "Quake 4 engine");
 	SDL_SetHint("SDL_RISCOS_APP_AUTHOR", "id Software, Raven; openQ4 by themuffinator");
 	SDL_SetHint("SDL_RISCOS_APP_PORTED_BY", "David Sharp");
-	SDL_SetHint("SDL_RISCOS_APP_WEBSITE", "https://davidsharp.com/riscos/openq4");
+	SDL_SetHint("SDL_RISCOS_APP_WEBSITE", "https://davidsharp.com/riscos/quake4");
 #endif
 }
 

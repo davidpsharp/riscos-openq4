@@ -355,4 +355,12 @@ SWI returns, so pure-CPU stretches (GUI parsing, image decoding) get almost none
   the welcome screen, died and respawned. 20-22 fps in game with the bots (one 4 fps sample at the
   respawn; Rorth screenshots during the run cost frames).
   `+map mp/...` is single player (StartNewGame forces si_gameType singleplayer): use spawnServer.
-- Not tested: a second machine joining over the network; the menus' Create Server path by hand.
+- Network (0.1.17): socrates `+set si_gameType DM +set bot_minPlayers 3 +set si_name RISCOSPi
+  +spawnServer mp/q4dm1` ("Server spawned on port 28004"; it prints "localhost" for the bound address
+  as no interface list is read), RoMac `+connect 192.168.1.140:28004`: challenge, connect response,
+  pure check passed, map loaded, RoMac at the "Welcome to RISCOSPi" screen, both joined the same
+  match (scoreboard Player and Player_, ready 1/2), a bot's kill of RoMac's player in both logs.
+  Seen on RoMac: "rigid body moved outside world bounds" for an rvClientPhysics entity, ~280 times
+  at each of 8 positions near the origin (client-side debris; harmless so far, not chased), and its
+  ready prompt said "Press <empty>" (no key bound to ready in RoMac's saved settings; the Pi's said F3).
+- Not tested: the Create Server menu path by hand; play over the internet.
