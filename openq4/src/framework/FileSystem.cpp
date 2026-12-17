@@ -9192,6 +9192,21 @@ void idFileSystemLocal::FindDLL( const char *name, char _dllPath[ MAX_OSPATH ], 
 		gameModuleOrigin = resolvedOrigin;
 		gamePakChecksum = dllFile ? OPENQ4_Q4_142_GAME300_PAK_CHECKSUM : 0;
 	}
+#ifdef __riscos__
+	// RISC OS port: the game is linked into the program (Sys_DLL_Load returns it), so there is no
+	// module file to find. It is the base game's own, as trusted as one beside the program, and
+	// the checksum is only a nonzero token here: left 0, a listen server refused to start ("No
+	// trusted openQ4 game module") and a client would refuse every pure server (PURE_NODLL).
+	if ( !dllFile ) {
+		if ( updateChecksum ) {
+			gameDLLChecksum = 0x52495343;	// "RISC"
+			gameModuleOrigin = GAME_MODULE_ORIGIN_BASE_GAME;
+			gamePakChecksum = OPENQ4_Q4_142_GAME300_PAK_CHECKSUM;
+		}
+		_dllPath[ 0 ] = '\0';
+		return;
+	}
+#endif
 	if ( dllFile ) {
 		dllPath = dllFile->GetFullPath( );
 		CloseFile( dllFile );

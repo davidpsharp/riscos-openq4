@@ -343,3 +343,16 @@ SWI returns, so pure-CPU stretches (GUI parsing, image decoding) get almost none
   (or the seek to the end that finds the length) took 180-650 ms. idSoundOggStream::Open now reads
   the whole compressed file into an idFile_Memory (16 MB at most). After start-up, no frame of
   1700 over 60 ms (max 35). Air Defense pan 35.4 fps (36.0-36.2 before: noise).
+
+### 0.1.16: multiplayer servers start (2026-12-17)
+- `spawnServer mp/q4dm1` (as Create Server does) stopped at "No trusted openQ4 game module is
+  loaded for pure-server startup": FindDLL takes the game's checksum from the module file beside
+  the program, and RISC OS links the game in, so it stayed 0. UpdateGamePakChecksums refused the
+  server, and a client's pure check (PURE_NODLL) would refuse any pure server too. FindDLL now
+  gives the linked-in module a nonzero token and the base game's origin on RISC OS.
+- socrates: `+set net_LANServer 1 +set si_gameType DM +set bot_minPlayers 4 +spawnServer mp/q4dm1`:
+  map load 40 s, three bots joined and fought (kills, chat, warm-up ready), the player joined from
+  the welcome screen, died and respawned. 20-22 fps in game with the bots (one 4 fps sample at the
+  respawn; Rorth screenshots during the run cost frames).
+  `+map mp/...` is single player (StartNewGame forces si_gameType singleplayer): use spawnServer.
+- Not tested: a second machine joining over the network; the menus' Create Server path by hand.
