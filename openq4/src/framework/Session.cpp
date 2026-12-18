@@ -9392,8 +9392,23 @@ bool idSessionLocal::SaveGame( const char *saveName, saveType_t saveType ) {
 			// Persist the complete snapshot in one bulk write. The existing validation
 			// and payload-last transaction below still gate publication of the slot.
 			idFile *payloadFile = fileSystem->OpenFileWrite( tempGameFile );
-			const bool payloadWritten = payloadFile != NULL &&
+			bool payloadWritten = payloadFile != NULL &&
 				payloadFile->Write( fileOut->GetDataPtr(), stagedProtectedLength ) == stagedProtectedLength;
+#ifdef __riscos__
+			// RISC OS port: the integrity trailer's checksum from the staged copy still in memory,
+			// written straight after the payload. Session_AppendSaveGameIntegrityTrailer read the whole
+			// file back from the card to checksum it, then appended and synced it again: 0.5-1.2 s of
+			// a 2.2 s quick-save in Air Defense (9 MB) on a Pi 4. The verification read stays.
+			if ( payloadWritten ) {
+				idFile_Memory staged( "staged savegame", reinterpret_cast<const char *>( fileOut->GetDataPtr() ), stagedProtectedLength );
+				unsigned int checksum = 0;
+				payloadWritten = Session_CalculateSaveGameChecksum( &staged, stagedProtectedLength, checksum, tempGameFile ) &&
+					Session_WriteSaveGameInt( payloadFile, SESSION_OPENQ4_SAVEGAME_INTEGRITY_MAGIC, "integrity marker", tempGameFile.c_str() ) &&
+					Session_WriteSaveGameInt( payloadFile, SESSION_OPENQ4_SAVEGAME_INTEGRITY_VERSION, "integrity version", tempGameFile.c_str() ) &&
+					Session_WriteSaveGameInt( payloadFile, stagedProtectedLength, "integrity protected length", tempGameFile.c_str() ) &&
+					Session_WriteSaveGameUnsignedInt( payloadFile, checksum, "integrity checksum", tempGameFile.c_str() );
+			}
+#endif
 			const bool payloadSynced = payloadWritten && payloadFile->Sync();
 			if ( payloadFile != NULL ) {
 				fileSystem->CloseFile( payloadFile );
@@ -9410,7 +9425,11 @@ bool idSessionLocal::SaveGame( const char *saveName, saveType_t saveType ) {
 			}
 
 			profile.Mark( "payload-sync" );
+#ifdef __riscos__
+			if ( false ) {	// RISC OS port: the trailer went with the payload (above)
+#else
 			if ( !Session_AppendSaveGameIntegrityTrailer( tempGameFile ) ) {
+#endif
 				common->Warning( "Failed to protect staged savegame '%s' with an integrity trailer", tempGameFile.c_str() );
 				Session_RemoveStagedSaveFiles( tempGameFile, tempDescriptionFile, tempPreviewFile );
 				Session_RestoreGeneratedSaveState( *this, generatedSaveName, saveType, previousLastQuicksave, previousLastCheckPoint );

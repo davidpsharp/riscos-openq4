@@ -183,9 +183,11 @@ static void riscos_clear_align(void)
 
 static void riscos_prof_start(void);
 static void riscos_prof_stop(void);
+static void riscos_disc_keepawake_close(void);
 static void riscos_fault(int sig)
 {
   riscos_prof_stop();
+  riscos_disc_keepawake_close();
   riscos_restore_align();
   riscos_print_aborts();
   const char *t = (const char *)__pthread_running_thread;
@@ -217,6 +219,8 @@ static void riscos_fault(int sig)
   raise(sig);
 }
 
+void riscos_progress_poll(void);
+void riscos_progress_stage(int pct, int next, const char *text);
 int riscos_call_on_big_stack(int (*fn)(int, const char **), int argc, const char **argv)
 {
   riscos_hook_aborts();
@@ -243,8 +247,16 @@ int riscos_call_on_big_stack(int (*fn)(int, const char **), int argc, const char
   /* Map it all now. On a Pi 4 ARMEABISupport's on-demand mapping later failed mid-game (SIGSEGV
      on a stack access, inside OS_SpriteOp or at a function entry) while it works on RoMac. The
      bottom page is the guard. */
-  for (unsigned page = 1; page < RISCOS_MAIN_STACK_PAGES - 1; page++)
+  /* Each page is a data abort that ARMEABISupport maps: about 5 s on a Pi 4, so the Loading
+     window's bar moves through it (8% -> 28%) and the desktop is polled every 256 pages. */
+  for (unsigned page = 1; page < RISCOS_MAIN_STACK_PAGES - 1; page++) {
     *(volatile unsigned *)(stack_top - page * 4096) = 0;
+    if ((page & 255) == 0) {
+      int pct = 8 + (int)(20u * page / RISCOS_MAIN_STACK_PAGES);
+      riscos_progress_stage(pct, pct + 2, "Preparing memory");
+      riscos_progress_poll();
+    }
+  }
   fprintf(stderr, "openQ4: main stack %d KB, top &%X, mapped; alignment faults %s\n",
           RISCOS_MAIN_STACK_PAGES * 4, stack_top, riscos_align_cleared ? "off while running" : "as they were");
   {
@@ -616,7 +628,8 @@ static void riscos_prof_start(void)
 /* Start-up progress for !openQ4's Loading window (a BASIC task run by !Run, which starts the game):
    openQ4$Progress is "<percent> <next percent> <stage>", or "100 100 done" as SDL's video starts
    (the game's window, with its own loading screen, opens then). The stages are console lines; the
-   percentages follow a Pi 4's timings (the program's own load, before main, is under a third). */
+   percentages follow a Pi 4's timings: the program's own load, before main, about 1.5 s (the
+   desktop is frozen then), the main stack's mapping about 5 s (polled), the file system from 30%. */
 static int riscos_progress_done;
 
 static void riscos_progress_set(int pct, int next, const char *text)
@@ -683,6 +696,12 @@ void riscos_progress_poll(void)
   }
 }
 
+void riscos_progress_stage(int pct, int next, const char *text)
+{
+  if (!riscos_progress_done)
+    riscos_progress_set(pct, next, text);
+}
+
 void riscos_progress_line(const char *line)
 {
   riscos_progress_poll();
@@ -704,7 +723,64 @@ __attribute__((constructor)) static void riscos_progress_start(void)
 {
   const char *v = getenv("openQ4$Progress");   /* set by !Run, which started the Loading window */
   if (v && *v)
-    riscos_progress_set(28, 30, "Starting openQ4");
+    riscos_progress_set(8, 10, "Starting openQ4");
   else
     riscos_progress_done = 1;
+}
+
+
+/* SD cards (or SDFS) on a Pi doze after about a second without a read: the next read then takes
+   80-100 ms, 345 ms seen. During play that landed on the main thread at every streamed sound's
+   start (voices, music, effects over ~6 s), every voice or lip-sync file loaded on demand, and so
+   on, so the intro and fights stuttered. Called every frame: every 0.5 s it reads 512 bytes at a
+   random place in a retail pak (missing FileCore's cache), which keeps the card awake for well under
+   a millisecond. openQ4$DiscAwake 0: not. */
+static int riscos_keepawake_handle = -1;
+static void riscos_disc_keepawake_close(void)
+{
+  /* RISC OS leaves a file a program opened with OS_Find open after it quits */
+  _kernel_swi_regs r;
+  if (riscos_keepawake_handle > 0) {
+    r.r[0] = 0; r.r[1] = riscos_keepawake_handle;
+    _kernel_swi(0x0D /* OS_Find 0: close */, &r, &r);
+  }
+  riscos_keepawake_handle = 0;
+}
+void riscos_disc_keepawake(void)
+{
+  static int last, extent;
+#define handle riscos_keepawake_handle
+  static unsigned seed = 0x9E3779B9u;
+  static char buf[512];
+  _kernel_swi_regs r;
+  if (handle == 0)
+    return;
+  _kernel_swi(0x42 /* OS_ReadMonotonicTime */, &r, &r);
+  if (handle > 0 && r.r[0] - last < 50)
+    return;
+  last = r.r[0];
+  if (handle < 0) {
+    const char *v = getenv("openQ4$DiscAwake");
+    handle = 0;
+    if (v && *v == '0')
+      return;
+    r.r[0] = 0x4F;  /* open to read, no path variable, errors if missing or a directory */
+    r.r[1] = (int)"<openQ4$Base>.q4base.pak001/pk4";
+    if (_kernel_swi(0x0D /* OS_Find */, &r, &r) != NULL || r.r[0] == 0)
+      return;
+    handle = r.r[0];
+    atexit(riscos_disc_keepawake_close);
+    r.r[0] = 2; r.r[1] = handle;
+    if (_kernel_swi(0x09 /* OS_Args 2: extent */, &r, &r) != NULL || r.r[2] < 4096) {
+      r.r[0] = 0; r.r[1] = handle; _kernel_swi(0x0D, &r, &r);
+      handle = 0;
+      return;
+    }
+    extent = r.r[2];
+  }
+  seed = seed * 1103515245u + 12345u;
+  r.r[0] = 3; r.r[1] = handle; r.r[2] = (int)buf; r.r[3] = sizeof buf;
+  r.r[4] = (int)((seed >> 4) % (unsigned)(extent - sizeof buf)) & ~511;
+  _kernel_swi(0x0C /* OS_GBPB 3: read at a given place */, &r, &r);
+#undef handle
 }

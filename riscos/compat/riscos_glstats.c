@@ -75,9 +75,11 @@ static void tile_alloc_unset(void);
 static float frame_ms = 1000.0f;
 unsigned riscos_frame_ms(void) { return (unsigned)frame_ms; }
 /* every swap (sdl3shim), stats or not */
+void riscos_disc_keepawake(void);
 void riscos_gl_swapped(void)
 {
   static unsigned swaps;
+  riscos_disc_keepawake();
   static uint64_t last;
   uint64_t t = now_us();
   if (last) {

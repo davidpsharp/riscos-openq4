@@ -62,5 +62,5 @@ Set openQ4$LD$Env "LD_LIBRARY_PATH=/MesaLibs:"
 | when the game's window opens. "Set openQ4$NoLoading 1" first: no window, the game straight away.
 Set openQ4$Args -%*0
 If "<openQ4$NoLoading>" <> "" Then Obey <openQ4$Dir>.RunGame %*0
-If "<openQ4$NoLoading>" = "" Then Set openQ4$Progress 0 28 Loading openQ4
+If "<openQ4$NoLoading>" = "" Then Set openQ4$Progress 0 8 Loading openQ4
 If "<openQ4$NoLoading>" = "" Then BASIC -quit <openQ4$Dir>.Loading

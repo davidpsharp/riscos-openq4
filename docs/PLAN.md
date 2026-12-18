@@ -364,3 +364,32 @@ SWI returns, so pure-CPU stretches (GUI parsing, image decoding) get almost none
   at each of 8 positions near the origin (client-side debris; harmless so far, not chased), and its
   ready prompt said "Press <empty>" (no key bound to ready in RoMac's saved settings; the Pi's said F3).
 - Not tested: the Create Server menu path by hand; play over the internet.
+
+### 0.1.18: stalls in play, slow saves, the still Loading bar (2026-12-18)
+David on plato (0.1.17): the intro paused now and then; a checkpoint save froze 2-3 s; frame rate
+"collapses to single digits" when monsters appear; the Loading bar sat still 10-15 s at first.
+- **Campaign sweep** (socrates, one session, `exec` of a cfg: `map game/x; wait 300`, with
+  `com_skipLoadingContinue 1`; a long `+map ... +wait ...` command line got mangled): airdefense2,
+  hangar1, mcc_landing, convoy1, building_b, dispersal, recomp, medlabs, walker, storage2, network2,
+  core2 all loaded, 38-107 s each, no errors. Create Server from the menus (Sandstorm) works.
+- **SD card dozing.** Every streamed sound start in the intro cost 340-360 ms on plato (90-100 ms
+  after a reboot), in the open or the first read, whatever the file's size. Timing each stdio call
+  in Unzip.cpp: single 4-byte freads at new places took 80-110 ms. Not UnixLib or the sound thread
+  (same with s_noSound 1): a BASIC test reading random places in a pak took 0 cs back to back and
+  8 cs after 1.5 s or more of idle. So the card (or SDFS) dozes after about a second; map loads
+  never see it, play does (streamed voices and music, on-demand decls). riscos_disc_keepawake reads
+  512 bytes at a random place in pak001 every 0.5 s: intro stream starts 90-345 -> 4-25 ms, no
+  slow reads left (24 before).
+- **Saves.** Air Defense's saves are 9 MB. Quick-save 2.2 s on socrates: screenshot 87 ms, game
+  state 61, write 380, integrity trailer 1180 (re-reads the file to checksum it, appends, syncs),
+  verification read 435. The trailer's checksum now comes from the staged copy in memory and is
+  written with the payload: 1.1 s, and the save loads (`+loadGame Quicksave0`).
+- **Loading window.** Launch to the game's first code 1.6 s (desktop frozen, unavoidable), then
+  5.1 s in riscos_call_on_big_stack mapping 4094 stack pages one data abort at a time, unpolled.
+  The loop now sets "Preparing memory" 8% -> 28% and polls every 256 pages.
+- **Monsters and effects** (plato, profileFrameWork + openQ4$GLStats over the intro and the start
+  of Air Defense): marines spawned in front of the player 17-22 fps (25 without). Busy views 9-12 fps,
+  at worst 5-7: GPU-bound (SwapWindow wait up to 49 ms, up to 640 draws a frame, most in the
+  shader/translucent pass, 150-180 light passes). `bse_render 0` over the same timeline: 15.1 ->
+  21.5 fps. Next: bse_scale (fewer particles) on a Pi.
+- Note: socrates' saved settings bind F9 to an r_skipBump toggle (old testing), not quick-load.
