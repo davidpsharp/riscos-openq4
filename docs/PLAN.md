@@ -393,3 +393,12 @@ David on plato (0.1.17): the intro paused now and then; a checkpoint save froze 
   shader/translucent pass, 150-180 light passes). `bse_render 0` over the same timeline: 15.1 ->
   21.5 fps. Next: bse_scale (fewer particles) on a Pi.
 - Note: socrates' saved settings bind F9 to an r_skipBump toggle (old testing), not quick-load.
+- **Why plato ran at half socrates' speed** (same timeline, 136 s, profileFrameWork, no polling):
+  socrates (RISC3D 0.15, V3DRender 0.60, MesaLibs -28, HUD off) 29.4 fps; plato (RISC3D 0.16,
+  V3DRender 0.61, MesaLibs -29) with `RISC3D$HUD on` 14.6-15.9 fps, with it off 25.7. RISC3D's
+  stats panel costs openQ4 about 40% on a Pi 4 (post-intro scene 17-19 -> 37-41 fps). The rest of
+  the gap (~13%, mostly game logic) not chased. bse_scale 0.5: +5% only (not worth it).
+  r_rendererDynamicResolution 1 (target 40 ms): no change (it needs GPU timing, off here).
+- socrates' saved settings were left from old speed tests (512x384 render, 640x480 window, preset
+  minimum, GL_LINEAR); set aside as openQ4Config_old/cfg (2026-12-18). Its defaults run the same
+  timeline at 29.4 fps as before (resolution and filtering don't limit a Pi 4).
