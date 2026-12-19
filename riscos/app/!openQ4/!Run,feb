@@ -5,6 +5,11 @@
 Set openQ4$Dir <Obey$Dir>
 IconSprites <openQ4$Dir>.!Sprites
 If "<openQ4$Base>" = "" Then Set openQ4$Base <openQ4$Dir>
+| Without Quake 4's data the game would only say its own baseoq4 lacks mod.json: say what's missing.
+Unset openQ4$HasData
+IfThere <openQ4$Base>.q4base.pak001/pk4 Then Set openQ4$HasData 1
+If "<openQ4$HasData>" = "" Then Error openQ4 needs Quake 4's own data: copy the q4base folder from your copy of Quake 4 (Steam, GOG or the original discs) into !openQ4, or set openQ4$Base to the folder that holds q4base. See !Help.
+Unset openQ4$HasData
 
 RMEnsure SharedUnixLibrary 1.16 IfThere System:Modules.SharedULib Then RMLoad System:Modules.SharedULib
 RMEnsure SharedUnixLibrary 1.16 Error openQ4 needs SharedUnixLibrary 1.16 or later (from PackMan)

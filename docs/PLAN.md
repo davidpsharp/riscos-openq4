@@ -413,3 +413,9 @@ the memo was off, so each decl file (.fx, .mtr, .sndshd, guides...) was tried in
 folder), home and q4base before its pak. The memo is now on from fileSystem->Init to "Common
 Initialization Complete": 30 failed opens, lookups 6.0 -> 1.06 s, start-up complete at 40 s
 instead of 45 s (fs_cacheLooseDirectories 0 gives the old behaviour).
+
+### 0.1.20: a clear message when Quake 4's data is missing (2026-12-19)
+A fresh PackMan install on RISC OS on Linux (no q4base copied in yet) stopped with "openQ4 runtime
+directory 'baseoq4' is missing a compatible mod.json": with no q4base under openQ4$Base the engine
+drops fs_basepath for its hard-coded /usr/local/games/openq4 and then can't find its own baseoq4.
+!Run now checks for <openQ4$Base>.q4base.pak001/pk4 and says to copy in q4base (or set openQ4$Base).
