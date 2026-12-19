@@ -447,3 +447,18 @@ installs DigitalRenderer into !System, where !Run already loads it from.
   Loading: detect the demo, and maybe offer to fetch and unpack it (337 MB, gzip tar after a
   shell header). 18 of the demo's def files differ from retail's newest (player, weapons): play
   through both maps to catch behaviour differences.
+
+### 0.1.22: id's free Quake 4 demo, fetched by a launcher (2026-12-19)
+- riscos/launcher (riscos-quake3's, adapted): !Run runs it when <openQ4$Dir>.q4base has no
+  pak001; it downloads quake4-linux-1.0-demo.x86.run from GWDG's or FU Berlin's mirror of id's
+  FTP site, checks its SHA-256, then reads the archive twice: first only License.txt (near its
+  end: id's licence, opened in the editor, nothing installed unless accepted), then
+  q4base/zpak_english.pk4 and q4base/pak001.pk4 (each SHA-256 checked) into !openQ4.q4base, deletes
+  the installer and runs !Run again.
+- Engine: fs_q4demo (FileSystem.cpp) when q4base's pak001 is the demo's (0x4a4195c2, no pak002):
+  no retail-set check; Game_local.cpp registers baseoq4/demo's definitions then.
+- On RoMac: Download -> intact -> licence -> Accept -> installed -> game at the menu, about 1.5
+  minutes in all; Campaign > New Game loads Air Defense (37 s) and plays the intro; a deathmatch on
+  The Fragging Yard with 3 bots (mp/q4dm1, 12 s) joined and played. One bot model
+  (model_player_marine_tech) is retail-only and falls back to the default. Not yet tried on a Pi
+  (download and install to SD), nor Air Defense 2 or the demo's end.

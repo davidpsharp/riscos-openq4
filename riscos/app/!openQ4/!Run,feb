@@ -5,11 +5,11 @@
 Set openQ4$Dir <Obey$Dir>
 IconSprites <openQ4$Dir>.!Sprites
 If "<openQ4$Base>" = "" Then Set openQ4$Base <openQ4$Dir>
-| Without Quake 4's data the game would only say its own baseoq4 lacks mod.json: say what's missing.
+| Quake 4's data (the retail game's q4base, or id's free demo's): without it the launcher, at the
+| end, offers to download the demo into !openQ4.q4base. With openQ4$Base set elsewhere, say so.
 Unset openQ4$HasData
 IfThere <openQ4$Base>.q4base.pak001/pk4 Then Set openQ4$HasData 1
-If "<openQ4$HasData>" = "" Then Error openQ4 needs Quake 4's own data: copy the q4base folder from your copy of Quake 4 (Steam, GOG or the original discs) into !openQ4, or set openQ4$Base to the folder that holds q4base. See !Help.
-Unset openQ4$HasData
+If "<openQ4$HasData>" = "" Then If "<openQ4$Base>" <> "<openQ4$Dir>" Then Error openQ4 needs Quake 4's own data in <openQ4$Base>.q4base (openQ4$Base): copy the q4base folder from your copy of Quake 4 (Steam, GOG or the original discs) there. See !Help.
 
 RMEnsure SharedUnixLibrary 1.16 IfThere System:Modules.SharedULib Then RMLoad System:Modules.SharedULib
 RMEnsure SharedUnixLibrary 1.16 Error openQ4 needs SharedUnixLibrary 1.16 or later (from PackMan)
@@ -66,6 +66,10 @@ Set openQ4$LD$Env "LD_LIBRARY_PATH=/MesaLibs:"
 | in openQ4$Progress, and starts the game (RunGame) as its own task, as the Filer would; it closes
 | when the game's window opens. "Set openQ4$NoLoading 1" first: no window, the game straight away.
 Set openQ4$Args -%*0
-If "<openQ4$NoLoading>" <> "" Then Obey <openQ4$Dir>.RunGame %*0
-If "<openQ4$NoLoading>" = "" Then Set openQ4$Progress 0 8 Loading openQ4
-If "<openQ4$NoLoading>" = "" Then BASIC -quit <openQ4$Dir>.Loading
+If "<openQ4$HasData>" <> "" Then If "<openQ4$NoLoading>" <> "" Then Obey <openQ4$Dir>.RunGame %*0
+If "<openQ4$HasData>" <> "" Then If "<openQ4$NoLoading>" = "" Then Set openQ4$Progress 0 8 Loading openQ4
+If "<openQ4$HasData>" <> "" Then If "<openQ4$NoLoading>" = "" Then BASIC -quit <openQ4$Dir>.Loading
+| No game data: the launcher (an icon bar task) offers to download id's free demo, then starts the
+| game through this file again.
+If "<openQ4$HasData>" = "" Then WimpSlot -min 6144K -max 6144K
+If "<openQ4$HasData>" = "" Then Run <openQ4$Dir>.Launcher %*0 2>/<openQ4$Dir>/launcherlog

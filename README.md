@@ -4,7 +4,7 @@ Quake 4, played with [openQ4](https://github.com/themuffinator/openQ4) (open-sou
 game code for the retail game), ported to RISC OS 5. It draws with the GPU through RISC3D: on
 RoMac, RISC OS on Linux, or a Raspberry Pi 4 with V3DRender. Ported by David Sharp.
 
-Status: 0.1.21, a test release. It plays the single-player campaign: about 40 frames a second
+Status: 0.1.22, a test release. It plays the single-player campaign: about 40 frames a second
 on RoMac and 25-35 on a Pi 4 (smaller, compressed textures, no shadows or post-process effects
 there). A multiplayer server with openQ4's bots runs at about 20 on a Pi 4, and
 other machines join it over the network.
@@ -18,7 +18,8 @@ RISC3D, MesaLibs, SharedLibs, SharedUnixLibrary and ARMEABISupport. PackMan 0.9.
 needed to see MesaLibs; SharedLibs comes from riscos.info's source.
 
 You need Quake 4's data from your own copy (Steam or GOG): put its `q4base` folder inside
-`!openQ4`, or set `openQ4$Base` to the folder that holds `q4base`. See `!openQ4.!Help`.
+`!openQ4`, or set `openQ4$Base` to the folder that holds `q4base`. Without it, `!openQ4` offers to
+download id's free Quake 4 demo (`riscos/launcher`, from riscos-quake3's). See `!openQ4.!Help`.
 Settings and saved games go in `!openQ4.home`, which updates leave alone.
 
 ## Building

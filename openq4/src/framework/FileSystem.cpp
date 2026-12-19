@@ -1419,6 +1419,11 @@ typedef struct searchpath_s {
 // archive; the unchanged value is a platform-independent wire token for a
 // module that FindDLL resolved from the trusted package/module roots.
 static const int OPENQ4_Q4_142_GAME300_PAK_CHECKSUM = 0x68fb90b1;
+#ifdef __riscos__
+// RISC OS port: q4base/pak001.pk4 of id's Quake 4 1.0 demo (quake4-linux-1.0-demo.x86.run)
+static const unsigned int OPENQ4_Q4_DEMO_PAK001_CHECKSUM = 0x4a4195c2;
+idCVar fs_q4demo( "fs_q4demo", "0", CVAR_SYSTEM | CVAR_ROM | CVAR_BOOL, "1 when the data is id's free Quake 4 demo (RISC OS port)" );
+#endif
 
 typedef enum {
 	GAME_MODULE_ORIGIN_NONE = 0,
@@ -6820,6 +6825,17 @@ void idFileSystemLocal::Startup( void ) {
 		}
 
 		idStr validationErrors;
+#ifdef __riscos__
+		// RISC OS port: the free Quake 4 demo (id's 1.0 Linux demo, which the launcher fetches) has
+		// one q4base pak001.pk4 of its own instead of pak001-pak022. It plays as a demo: the
+		// retail set isn't asked for, and the game loads baseoq4/demo's glue definitions.
+		const pack_t *demoPak = FindBaseGamePackByName( "pak001.pk4" );
+		if ( demoPak != NULL && (unsigned int)demoPak->checksum == OPENQ4_Q4_DEMO_PAK001_CHECKSUM
+				&& FindBaseGamePackByName( "pak002.pk4" ) == NULL ) {
+			fs_q4demo.SetBool( true );
+			common->Printf( "Quake 4 demo data found: playing the demo (Air Defense, The Fragging Yard)\n" );
+		} else
+#endif
 		if ( !ValidateRequiredOfficialPaks( validationErrors ) ) {
 			PrintContentSearchDiagnostics();
 			common->FatalError(

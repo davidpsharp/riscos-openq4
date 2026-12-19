@@ -977,6 +977,13 @@ void idGameLocal::Init( void ) {
 // RAVEN BEGIN
 #ifndef RV_SINGLE_DECL_FILE
 	declManager->RegisterDeclFolderWrapper( "def",			".def",			DECL_ENTITYDEF );
+#ifdef __riscos__
+	// RISC OS port: with id's free demo data (fs_q4demo, set by the file system), the definitions
+	// this 1.4.2 game code needs that the 1.0 demo lacks (baseoq4/demo, the port's own)
+	if ( cvarSystem->GetCVarBool( "fs_q4demo" ) ) {
+		declManager->RegisterDeclFolderWrapper( "demo",		".def",			DECL_ENTITYDEF );
+	}
+#endif
 // bdube: not used in quake 4
 //	declManager->RegisterDeclFolder( "fx",					".fx",			DECL_FX );
 //	declManager->RegisterDeclFolder( "particles",			".prt",			DECL_PARTICLE );
@@ -986,6 +993,12 @@ void idGameLocal::Init( void ) {
 	if(!cvarSystem->GetCVarBool("com_SingleDeclFile"))
 	{
 		declManager->RegisterDeclFolderWrapper( "def",			".def",			DECL_ENTITYDEF );
+#ifdef __riscos__
+		// RISC OS port: the demo's glue definitions (see above)
+		if ( cvarSystem->GetCVarBool( "fs_q4demo" ) ) {
+			declManager->RegisterDeclFolderWrapper( "demo",		".def",			DECL_ENTITYDEF );
+		}
+#endif
 		declManager->RegisterDeclFolderWrapper( "af",			".af",			DECL_AF );
 	}
 	else

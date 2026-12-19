@@ -27,6 +27,9 @@ cp riscos/usbjoystick/USBJoystick,ffa "$A/"
 # and pak2 (650 MB of loading-screen pictures; the retail ones are used instead) are left out.
 mkdir -p "$A/baseoq4"
 for f in $B/baseoq4/pak0.pk4 $B/baseoq4/mod.json; do [ -f "$f" ] && cp "$f" "$A/baseoq4/"; done
+# the launcher, which !Run uses to fetch id's free Quake 4 demo when there's no game data
+sh riscos/launcher/build.sh >/dev/null
+cp build/launcher/Launcher,ff8 "$A/"
 # the GPL-3 licence text, which the binary is distributed under
 cp openq4/LICENSE "$A/LICENSE,fff"
 ls -l "$A" "$A/baseoq4"

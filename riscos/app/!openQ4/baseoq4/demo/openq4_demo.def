@@ -1,0 +1,143 @@
+// RISC OS port, copyright David Sharp 2026, GPL 3
+// openQ4's glue for id's free Quake 4 demo (1.0 data, quake4-linux-1.0-demo.x86.run): the
+// definitions this 1.4.2 game code asks for by name that the demo's data doesn't have. Loaded
+// only when the file system finds the demo's pak001.pk4 (fs_q4demo 1, Game_local.cpp).
+
+// the player's first-person weapon and the animated entities it attaches to it
+entityDef player_viewweapon {
+	"spawnclass"		"rvViewWeapon"
+}
+
+entityDef player_animatedentity {
+	"spawnclass"		"idAnimatedEntity"
+	"networkSync"		"1"
+}
+
+// other players' bodies as client-side ragdolls
+entityDef player_marine_client {
+	"spawnclass"		"rvClientAFEntity"
+	"articulatedFigure"	"player"
+	"ragdoll"		"player"
+	"model"			"model_player_marine"
+}
+
+// Multiplayer: 1.4.2 looks the default player models up as playerModel declarations; the 1.0
+// demo has them as entityDefs of the same names.
+playerModel model_player_marine {
+	"model"			"model_player_marine"
+	"def_head"		"char_marinehead_kane2"
+	"skin"			"skins/multiplayer/marine"
+	"team"			"marine"
+	"description"		"#str_108003"
+}
+
+playerModel model_player_kane_strogg {
+	"model"			"model_player_strogg"
+	"def_head"		"char_marinehead_kanestrg"
+	"skin"			""
+	"team"			"strogg"
+	"description"		"#str_108014"
+}
+
+// The other player models, for bots and the player model menu: the demo's own model_player_*
+// entityDefs, declared again as playerModels.
+playerModel model_player_corpse {
+	"model"		"model_player_corpse"
+	"def_head"		""
+	"skin"		""
+	"team"		""
+	"description"		"#str_108002"
+}
+
+playerModel model_player_marine_morris {
+	"model"		"model_player_marine"
+	"def_head"		"char_marinehead_morris"
+	"skin"		"skins/multiplayer/marine"
+	"team"		"marine"
+	"description"		"#str_108004"
+}
+
+playerModel model_player_marine_voss {
+	"model"		"model_player_marine"
+	"def_head"		"char_marinehead_voss"
+	"skin"		"skins/multiplayer/marine"
+	"team"		"marine"
+	"description"		"#str_108005"
+}
+
+playerModel model_player_marine_cortez {
+	"model"		"model_player_marine"
+	"def_head"		"char_marinehead_cortez"
+	"skin"		"skins/multiplayer/marine"
+	"team"		"marine"
+	"description"		"#str_108006"
+}
+
+playerModel model_player_marine_helmeted {
+	"model"		"model_player_marine"
+	"def_head"		"char_marinehead_helmet"
+	"skin"		"skins/multiplayer/marine"
+	"team"		"marine"
+	"description"		"#str_108007"
+}
+
+playerModel model_player_marine_medic {
+	"model"		"model_player_marine"
+	"def_head"		"char_marinehead_anderson"
+	"skin"		"skins/characters/marine/medic_anderson_mp"
+	"team"		"marine"
+	"description"		"#str_108009"
+}
+
+playerModel model_player_marine_officer {
+	"model"		"model_player_officer"
+	"def_head"		"char_marinehead_general_harper"
+	"team"		"marine"
+	"description"		"#str_108010"
+}
+
+playerModel model_player_marine_fatigues {
+	"model"		"model_player_fatigue_marine"
+	"def_head"		"char_marinehead_bidwell"
+	"skin"		"skins/models/characters/marine/fatigues5_armsb"
+	"team"		"marine"
+	"description"		"#str_108011"
+}
+
+playerModel model_player_marine_underwear {
+	"model"		"model_player_underwear_marine"
+	"def_head"		""
+	"team"		"marine"
+	"description"		"#str_108012"
+}
+
+playerModel model_player_tactical_transfer {
+	"model"		"model_player_tactical_transfer"
+	"def_head"		""
+	"team"		"strogg"
+	"description"		"#str_108013"
+}
+
+playerModel model_player_corpse_1 {
+	"model"		"model_player_corpse"
+	"def_head"		""
+	"skin"		"skins/models/characters/bodies_parts/corpses/corpse_mp"
+	"team"		"strogg"
+	"description"		"#str_108019"
+}
+
+playerModel model_player_corpse_2 {
+	"model"		"model_player_corpse"
+	"def_head"		""
+	"skin"		"skins/models/characters/bodies_parts/corpses/corpse3_mp"
+	"team"		"strogg"
+	"description"		"#str_108020"
+}
+
+playerModel model_player_corpse_3 {
+	"model"		"model_player_corpse"
+	"def_head"		""
+	"skin"		"skins/models/characters/bodies_parts/corpses/corpse4_mp"
+	"team"		"strogg"
+	"description"		"#str_108021"
+}
