@@ -426,3 +426,24 @@ but reports success. openQ4's OpenAL plays through SDL 2, whose RISC OS driver u
 SharedSoundBuffer/StreamManager and falls back to its dsp driver (DigitalRenderer); a machine with
 neither is silent. The package now Depends on DRenderer (>= 0.56) (riscos.info autobuilt), which
 installs DigitalRenderer into !System, where !Run already loads it from.
+
+## Quake 4 demo data: review (2026-12-19)
+- **What it is:** quake4-linux-1.0-demo.x86.run (337,276,597 bytes, SHA256 69e69e8c...bc73, as
+  FreeBSD's games/linux-quake4-demo records), still on GWDG's mirror of id's FTP
+  (ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake4/demo/). Unpack: `tail -n +376 | tar xz`.
+  q4base: pak001.pk4 (283 MB, checksum 0x4a4195c2, retail's is 0xf2cbc998), zpak_english (11 MB)
+  and other languages, game000/game100 (Windows/Linux game code, unused). Maps: game/airdefense1,
+  game/airdefense2, mp/q4dm1, mp/q4dm11v1. Data version 1.0 (retail is 1.0 + patch paks 013-025).
+- **Licence:** License.txt is the retail EULA: no redistribution (3e), so the data can't be bundled
+  or put in a PackMan package; a user downloads it (or the app fetches it from the mirror).
+- **Tried on RoMac (2026-12-19):** with fs_validateOfficialPaks 0 and three test definitions in
+  baseoq4/def (player_viewweapon, player_animatedentity, player_marine_client, copied in spirit
+  from retail pak022: two-to-five-line spawnclass glue), Air Defense loads (~1700 entities),
+  autosaves and plays (blaster, HUD, effects). 48 warnings (a few images, sounds, one material).
+  Deathmatch on q4dm1 stops at "Can't find default model (model_player_marine)": MP needs more glue.
+- **To ship:** (1) a demo mode: accept the demo's pak001 checksum instead of the retail set;
+  (2) a small GPL compatibility pack in baseoq4 with our own glue definitions, loaded only in demo
+  mode; (3) MP player model glue; (4) menus: hide campaign maps beyond Air Defense; (5) !Run/
+  Loading: detect the demo, and maybe offer to fetch and unpack it (337 MB, gzip tar after a
+  shell header). 18 of the demo's def files differ from retail's newest (player, weapons): play
+  through both maps to catch behaviour differences.
