@@ -89,6 +89,9 @@ void Session_FinishPendingSave();
 void Session_DeclareMultiplayerMenuGameCVars( void );
 #endif
 static void Com_ProfileFrameWork_f( const idCmdArgs &args );
+#ifdef __riscos__
+void FS_RiscosStartupLooseCache( bool active );
+#endif
 
 static const int OPENQ4_ENTITYDEF_MEDIA_CACHE_TOOL_MASK =
 	EDITOR_RADIANT |
@@ -8100,6 +8103,7 @@ void idCommonLocal::Init( int argc, const char **argv, const char *cmdline ) {
 
 		Printf( "--- Common Initialization Complete ---\n" );
 #ifdef __riscos__
+		FS_RiscosStartupLooseCache( false );
 		riscos_prof_restart(); // RISC OS port: openQ4$Profile keeps what follows the load
 #endif
 
@@ -8224,6 +8228,9 @@ void idCommonLocal::InitGame( void ) {
     }
 	// initialize the file system
 	fileSystem->Init();
+#ifdef __riscos__
+	FS_RiscosStartupLooseCache( true );
+#endif
 
 	// attach the integrated BSE manager before decl initialization so DECL_EFFECT
 	// allocation is available when effect declarations are parsed.

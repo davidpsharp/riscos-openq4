@@ -1549,6 +1549,9 @@ public:
 								const char *entityFilter, const char *settingsKey );
 	virtual void			FinishLevelLoadCache( bool successful );
 	void					ReleaseLevelLoadCache( void );
+#ifdef __riscos__
+	void					RiscosStartupLooseCache( bool active ) { SetLooseDirectoryCacheActive( active ); }
+#endif
 	virtual void			CancelLevelLoadCache( void );
 	virtual void			RecordLevelLoadResource( levelLoadResourceType_t type,
 								const char *name, const char *options,
@@ -1915,6 +1918,16 @@ void idFileSystemLocal::ReleaseLevelLoadCache( void ) {
 void FS_ReleaseLevelLoadCache( void ) {
 	fileSystemLocal.ReleaseLevelLoadCache();
 }
+
+#ifdef __riscos__
+// RISC OS port: the loose-directory memo for start-up too (Common.cpp: on once the file system is
+// up, off at "Common Initialization Complete"). Reading the decls tried each of ~2000 .fx, .mtr,
+// .sndshd... files in three loose directories before its pak: 6200 failed opens, 4.7 s of a Pi 4's
+// start, each failed open about 0.75 ms on RISC OS (25-35 usec on Windows, where it was written).
+void FS_RiscosStartupLooseCache( bool active ) {
+	fileSystemLocal.RiscosStartupLooseCache( active );
+}
+#endif
 
 void idFileSystemLocal::CancelLevelLoadCache( void ) {
 	if ( levelLoadCache != NULL ) {

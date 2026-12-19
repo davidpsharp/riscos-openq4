@@ -402,3 +402,14 @@ David on plato (0.1.17): the intro paused now and then; a checkpoint save froze 
 - socrates' saved settings were left from old speed tests (512x384 render, 640x480 window, preset
   minimum, GL_LINEAR); set aside as openQ4Config_old/cfg (2026-12-18). Its defaults run the same
   timeline at 29.4 fps as before (resolution and filtering don't limit a Pi 4).
+
+### 0.1.19: file lookups at start-up (2026-12-19)
+Prompted by riscos-quake2 (failed fopen()s made its first level load 10.8 s on RoMac; ~1 ms each
+on a Pi). Counting openQ4's OpenFileReadSearch lookups and OpenOSFile opens on socrates:
+start-up 2199 lookups (160 not found), 6363 OS opens of which 6211 failed (4.7 s), and found
+lookups 5.5 s; the Air Defense load 8303 lookups (3858 not found, 110 ms in all) but only 40
+failed OS opens, as upstream's loose-directory memo skips them during level loads. At start-up
+the memo was off, so each decl file (.fx, .mtr, .sndshd, guides...) was tried in baseoq4 (game
+folder), home and q4base before its pak. The memo is now on from fileSystem->Init to "Common
+Initialization Complete": 30 failed opens, lookups 6.0 -> 1.06 s, start-up complete at 40 s
+instead of 45 s (fs_cacheLooseDirectories 0 gives the old behaviour).
