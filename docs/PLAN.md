@@ -419,3 +419,10 @@ A fresh PackMan install on RISC OS on Linux (no q4base copied in yet) stopped wi
 directory 'baseoq4' is missing a compatible mod.json": with no q4base under openQ4$Base the engine
 drops fs_basepath for its hard-coded /usr/local/games/openq4 and then can't find its own baseoq4.
 !Run now checks for <openQ4$Base>.q4base.pak001/pk4 and says to copy in q4base (or set openQ4$Base).
+
+### 0.1.21: DigitalRenderer as a dependency (2026-12-19)
+From riscos-quake3: RISC OS Live (RoWin) has no DigitalRenderer, and OpenAL then finds no output
+but reports success. openQ4's OpenAL plays through SDL 2, whose RISC OS driver uses
+SharedSoundBuffer/StreamManager and falls back to its dsp driver (DigitalRenderer); a machine with
+neither is silent. The package now Depends on DRenderer (>= 0.56) (riscos.info autobuilt), which
+installs DigitalRenderer into !System, where !Run already loads it from.
