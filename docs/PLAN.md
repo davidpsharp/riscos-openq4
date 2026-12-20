@@ -462,3 +462,30 @@ installs DigitalRenderer into !System, where !Run already loads it from.
   The Fragging Yard with 3 bots (mp/q4dm1, 12 s) joined and played. One bot model
   (model_player_marine_tech) is retail-only and falls back to the default. Not yet tried on a Pi
   (download and install to SD), nor Air Defense 2 or the demo's end.
+
+### Firing slows the frame rate (plato, 2026-12-20)
+David (Pi 4, 800x600, bump and specular off, RISC3D panel hidden): firing the machine gun standing
+still, no monsters, 20 -> 10 fps; with monsters 5. Measured with his "rifle" save (Air Defense
+Bunker), `in_presentationViewProbeAttack 1` (holds fire; a cheat cvar: `+set net_allowCheats 1`),
+`god`, `give ammo`, phases in a cfg (`echo PHASE ...; set ...; wait N`), com_speeds frame lines
+averaged per phase (build/rifle/fire.cfg, fire2.cfg; RoMac shows the same in David's demo game).
+
+| phase (frames ~250-300) | fps | all | game | front | back (ms) |
+|---|---|---|---|---|---|
+| standing | 19.8 | 50 | 11 | 8 | 23 |
+| firing | 9.7-9.9 | 102 | 32 | 11 | 40 |
+| g_muzzleFlash 0 | 12.3 | 81 | 25 | 10 | 29 |
+| bse_render 0 | 12.9 | 78 | 25 | 7 | 29 |
+| both | 15.4 | 65 | 20 | 5 | 25 |
+| g_brassTime 0 | 12.1 | 83 | 20 | 11 | 35 |
+| g_decals 0 | 9.9 | 101 | 31 | 12 | 41 |
+| g_perfTest_weaponNoFX 1 | 15.8 | 63 | 14 | 9 | 25 |
+
+- The game runs 60 tics a second, so "game" grows with the frame time: per tic 3.5 ms standing,
+  5.2 firing (4.1 without brass, 3.7 with no weapon FX). The root is rendering (+20 ms a frame).
+- GLStats: SwapWindow wait 2 -> 12-17 ms (GPU-bound), light-pass draws 433 -> 490 (the muzzle
+  flash light), shader-pass draws 58 -> 92 (tracers, impacts, smoke, brass trails), views 3 -> 6.
+- Brass: each shell is an rvClientMoveable with rigid-body physics, an fx_trail effect and bounce
+  sounds, alive g_brassTime (1 s; half of it fading).
+- Decals cost nothing. Not yet split: which BSE effects (muzzle smoke, tracers, impacts, brass
+  trails) cost most; the muzzle light's radius.
