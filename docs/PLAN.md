@@ -518,3 +518,15 @@ openq4_riscos_pi.cfg keeps it at 0. RoMac with r_skipBump 1: not checked.
 Window title: the port's version only, "openQ4 0.1.24" (licensee.h, from configure.sh's
 -Dversion_iteration; upstream's 0.15.0 is in the README). com_showFPS defaults to 1; a saved
 config keeps its own value (every archived cvar is written, so older configs hold 0).
+
+### Bigger fights (plato, save "bigfight", 2026-12-20)
+David's Air Defense corridor fight (4-5 Strogg) fell to single figures with 0.1.25's gunfight
+settings. Each run loads the save, god, fires (in_presentationViewProbeAttack) and averages 300
+com_speeds frames (build/bigfight/*.cfg):
+  as shipped           13.9 fps  (game 20.5, render front 10.4, back end 27.3 ms)
+  bse_enabled 0        18.7      (game 11.1, front 5.7, back end 24.6): every BSE effect off
+  bse_physics/debris 0 15.3      (game 16.8, front 9.4, back end 26.1)
+  bse_rateLimit 2, bse_maxParticles 256: 14.5
+Quake 4's effect system (muzzle flashes, tracers, impacts, sparks, smoke, the monsters' too)
+costs about a third of the frame in a fight, mostly on the CPU (game time). The back end's
+~25 ms is the floor in that corridor.
