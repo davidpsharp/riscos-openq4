@@ -2,8 +2,9 @@
 # RISC OS port, copyright David Sharp 2026.
 """Make the !openQ4 application sprites from riscos/icons/openq4-icon.png (adapted from the OpenTS port).
 
-Writes two RISC OS sprite files (filetype &FF9) of 32-bit sprites with a mask, each holding
+Writes three RISC OS sprite files (filetype &FF9) of 32-bit sprites with an 8bpp alpha mask, each holding
 "!opents" and the small "sm!opents":
+  !Sprites11  68x68 and 36x36 at 180x180 dpi (high-resolution modes)
   !Sprites22  34x34 and 18x18 at 90x90 dpi (square-pixel modes)
   !Sprites    34x17 and 18x9 at 90x45 dpi (rectangular-pixel modes)
 OpenTS needs RISC OS 5, which plots 32-bit sprites in any mode. ImageMagick downscales.
@@ -53,10 +54,11 @@ def pixels(path, w, h):
 
 
 def sprite(name, pixels, w, h, xdpi, ydpi):
-    """A 32bpp sprite (0xXXBBGGRR, red in the low byte) with a 1bpp mask."""
-    image = b"".join(struct.pack("<I", (p[2] << 16) | (p[1] << 8) | p[0]) if p[3] >= 128 else b"\0\0\0\0" for p in pixels)
-    mask_words, mask = pack_rows([1 if p[3] >= 128 else 0 for p in pixels], w, h, 1)
-    mode = (6 << 27) | (ydpi << 14) | (xdpi << 1) | 1
+    """A 32bpp sprite (0xXXBBGGRR, red in the low byte) with an 8bpp alpha mask (RISC OS 5's
+    wide mask: bit 31 of the mode word), so the glow fades into whatever is behind the icon."""
+    image = b"".join(struct.pack("<I", (p[2] << 16) | (p[1] << 8) | p[0]) for p in pixels)
+    mask_words, mask = pack_rows([p[3] for p in pixels], w, h, 8)
+    mode = (1 << 31) | (6 << 27) | (ydpi << 14) | (xdpi << 1) | 1
     header = 44
     total = header + len(image) + len(mask)
     return struct.pack("<I12sIIIIIII", total, name.encode("latin-1"), w - 1, h - 1, 0, 31,
@@ -66,13 +68,15 @@ def sprite(name, pixels, w, h, xdpi, ydpi):
 def main():
     source = sys.argv[1] if len(sys.argv) > 1 else PICTURE
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "riscos", "app", "!openQ4")
-    files = {"!Sprites22,ff9": [(NAME, 34, 34), ("sm" + NAME, 18, 18)],
+    files = {"!Sprites11,ff9": [(NAME, 68, 68), ("sm" + NAME, 36, 36)],
+             "!Sprites22,ff9": [(NAME, 34, 34), ("sm" + NAME, 18, 18)],
              "!Sprites,ff9": [(NAME, 34, 17), ("sm" + NAME, 18, 9)]}
     for fname, shapes in files.items():
         spr = []
         for name, w, h in shapes:
             px = pixels(source, w, h)
-            spr.append(sprite(name, px, w, h, 90, 90 if h == w else 45))
+            dpi = 180 if fname.startswith("!Sprites11") else 90
+            spr.append(sprite(name, px, w, h, dpi, dpi if h == w else 45))
             if os.environ.get("PREVIEW"):
                 raw = bytes(c for p in px for c in (p[:3] if p[3] >= 128 else (192, 192, 192)))
                 subprocess.run(["magick", "-size", "%dx%d" % (w, h), "-depth", "8", "rgb:-", "-scale", "800%",
