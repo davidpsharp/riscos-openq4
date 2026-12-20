@@ -489,3 +489,20 @@ averaged per phase (build/rifle/fire.cfg, fire2.cfg; RoMac shows the same in Dav
   sounds, alive g_brassTime (1 s; half of it fading).
 - Decals cost nothing. Not yet split: which BSE effects (muzzle smoke, tracers, impacts, brass
   trails) cost most; the muzzle light's radius.
+
+### 0.1.23: speed up gunfights (2026-12-20)
+More runs with the "rifle" save (build/rifle/fire3-6.cfg; a fight: `spawn monster_strogg_marine
+health 99999` in front of the player, `god`). Firing, cuts added in turn: today 9.5 fps;
+g_classicDynamicLights 0 (openQ4's added Quake II/III lights on muzzle flashes, projectiles and
+explosions) 10.9; g_muzzleFlash 0 12.1; g_brassTime 0 14.9; g_perfTest_weaponNoFX 1 16.2.
+bse_scale 0.3: nothing. A fight: 7.8 -> 11.9 (first three) -> 13.7.
+- **Sound** was the biggest single cost, in every scene: s_noSound 1 standing 19.9 -> 28.8 fps,
+  firing 9.5 -> 18.3. OpenAL Soft mixes on the game's CPU (one core under RISC OS) and openQ4 asks
+  for an 11th order sinc resampler (s_resampler auto) and EFX reverb (2 auxiliary sends). Linear
+  resampler: standing 21.9 -> 22.7, firing 11.9 -> 13.3; then s_useEAXReverb 0: 26.9 and 16.7;
+  s_useEAXOcclusion 0: nothing more. s_restart took 21 s (one frame; leave it out of averages).
+- **Together** (fastfights.cfg): standing 26.8, firing 21.0 (22.5 also without tracers and impact
+  effects: not worth losing them), a fight 18.3 (19.1). The release build: standing 27.1.
+- One setting for players (David: no menu of options, a good default): openQ4$FastFights, on unless
+  0, read by Common.cpp after the machine cfg; off execs openq4_riscos_fullfights.cfg, since the fast
+  values were saved with the settings. Documented in !Help.

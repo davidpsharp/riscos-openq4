@@ -8373,6 +8373,15 @@ void idCommonLocal::InitGame( void ) {
 				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "exec %s\n", machineCfg.c_str() ) );
 			}
 		}
+		// "Speed up gunfights" (openQ4$FastFights, on unless "0"): cheaper weapon lights, no
+		// spent shells, light sound processing. Off runs the normal values back in, as the
+		// fast ones were saved with the settings.
+		const char *fastFights = getenv( "openQ4$FastFights" );
+		const bool fast = fastFights == NULL || strcmp( fastFights, "0" ) != 0;
+		const char *fightsCfg = fast ? "openq4_riscos_fastfights.cfg" : "openq4_riscos_fullfights.cfg";
+		if ( fileSystem->ReadFile( fightsCfg, NULL ) >= 0 ) {
+			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "exec %s\n", fightsCfg ) );
+		}
 	}
 #endif
 

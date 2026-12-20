@@ -60,6 +60,8 @@ If "<openQ4$GLCorridor>" = "" Then Set openQ4$GLCorridor 0
 If "<openQ4$EGLInterval>" = "" Then If "<openQ4$Machine>" = "pi" Then Set openQ4$EGLInterval 0
 If "<openQ4$HeapMax>" = "" Then RMEnsure V3DRender 0.01 Set openQ4$HeapMax 1024
 If "<openQ4$HeapMax>" = "" Then Set openQ4$HeapMax 768
+| "Speed up gunfights" (no weapon lights or spent shells, light sound processing: a Pi 4's fights
+| 8 -> 18 fps) is on unless openQ4$FastFights is 0 (the game reads it; baseoq4.openq4_riscos_fastfights).
 | The loader finds Mesa in !MesaLibs (checked above).
 Set openQ4$LD$Env "LD_LIBRARY_PATH=/MesaLibs:"
 | The Loading window (a small BASIC task) shows the start-up's progress, which the game reports
