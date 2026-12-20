@@ -6,10 +6,12 @@ set -e
 cd /work/openq4
 # b_asneeded off: libMesaGPU (the Pi 4 GPU driver, loaded from !MesaLibs) is called by nothing by
 # name but must be loaded.
+# The window title shows openQ4's version with the port's: 0.15.0-riscos.<VERSION> (upstream's
+# default track is "dev"). Rerun this after changing VERSION; release.sh checks.
 # Reconfigures in place when the build directory exists (WIPE=1 starts again).
 BUILD=${BUILD:-build/meson}
 if [ -f /work/$BUILD/build.ninja ] && [ -z "$WIPE" ]; then MODE=--reconfigure; else MODE=--wipe; fi
 meson setup $MODE /work/$BUILD --cross-file /work/riscos/cross-riscos.ini \
   -Dbuildtype=release -Duse_pch=false -Db_asneeded=false \
   -Dbuild_renderer_vk=false -Dbuild_renderer_gles=disabled -Dopenxr=disabled -Dlinux_x11=disabled \
-  -Dbuild_native_tests=false "$@"
+  -Dbuild_native_tests=false -Dversion_track=riscos -Dversion_iteration="$(cat /work/VERSION)" "$@"

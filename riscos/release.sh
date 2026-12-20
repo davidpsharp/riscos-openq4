@@ -11,6 +11,8 @@ V=$(cat VERSION)
 OUT=build/openQ4-riscos-$V.zip
 M=build/release-manifest.txt
 APP=build/riscos/app/!openQ4
+grep -q "riscos\.$V\"" build/meson/openq4_version_generated.h || {
+    echo "the build's version isn't $V: run riscos/sdk.sh riscos/configure.sh, then build" >&2; exit 1; }
 test -f "$APP/openQ4,e1f" || { echo "no $APP: run riscos/package.sh first" >&2; exit 1; }
 
 : > "$M"
