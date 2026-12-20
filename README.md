@@ -21,6 +21,7 @@ window (the frame rate is in the top right corner).
 |---|---|
 | ![A Strogg coming up a stairway](docs/screenshots/pi4-stairs.png) | ![A long corridor in the bunker](docs/screenshots/pi4-corridor.png) |
 | ![A bunker door](docs/screenshots/pi4-door.png) | ![A bloodied bunker door](docs/screenshots/pi4-bloodied-door.png) |
+| ![A firefight in a blood-spattered corridor](docs/screenshots/pi4-firefight.png) | ![The shotgun at a Strogg in the dark](docs/screenshots/pi4-shotgun.png) |
 
 ## Playing
 Install it from PackMan (David's source, `https://davidsharp.com/riscos/pkg`), which also installs
