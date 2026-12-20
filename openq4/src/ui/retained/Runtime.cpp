@@ -679,6 +679,13 @@ public:
 		if (source == MultiplySource) { dimensions = {1,1}; return MultiplyTexture; }
 		if (source == CoverageSource) { dimensions = {1,1}; return CoverageTexture; }
 		const auto handle=host.LoadMaterial(source, dimensions.x, dimensions.y);
+#ifdef __riscos__
+		// RISC OS port: Quake 4's loading screens are 4:3 pictures stored in square textures and
+		// stretched over the screen; "cover" took the square as their shape, so the generic one's
+		// emblem (shown without openQ4's 650 MB pak2 of level shots) came out a third too tall.
+		if (handle && dimensions.x == dimensions.y && dimensions.x > 0 && source.find("gfx/guis/loadscreens/") != Rml::String::npos)
+			dimensions.y = dimensions.x * 3 / 4;
+#endif
 		if (handle && source.starts_with("q4-add/")) additiveImages.insert(handle);
 		return handle;
 	}
