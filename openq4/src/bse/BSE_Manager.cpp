@@ -25,6 +25,11 @@ idCVar bse_debug("bse_debug", "0", CVAR_INTEGER, "BSE debug level (0=off, 1=log,
 idCVar bse_showBounds("bse_showBounds", "0", CVAR_INTEGER, "display debug bounding boxes effect");
 idCVar bse_physics("bse_physics", "1", CVAR_BOOL, "disable effect physics");
 idCVar bse_debris("bse_debris", "1", CVAR_BOOL, "disable effect debris");
+#ifdef __riscos__
+// RISC OS port: effects' own lights (light segments: muzzle flashes, impacts, explosions). Each
+// lights the surfaces around it again, which a Pi 4 pays for in a fight.
+idCVar bse_lights("bse_lights", "1", CVAR_BOOL | CVAR_ARCHIVE, "0: effects make no lights");
+#endif
 idCVar bse_singleEffect("bse_singleEffect", "", 0, "set to the name of the effect that is only played");
 idCVar bse_rateLimit("bse_rateLimit", "6", CVAR_FLOAT, "rate limit for spawned effects");
 idCVar bse_rateCost("bse_rateCost", "1", CVAR_FLOAT, "rate cost multiplier for spawned effects");

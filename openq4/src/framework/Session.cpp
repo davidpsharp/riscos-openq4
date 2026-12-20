@@ -31,6 +31,9 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "NativeInputDispatch.h"
 #include "Session_local.h"
+#ifdef __riscos__
+extern "C" int riscos_lastTicOfFrame;
+#endif
 #include "NativeInputPublications.h"
 #include "ArenaCampaign.h"
 #include "async/RetailNetDemo.h"
@@ -11137,6 +11140,10 @@ void idSessionLocal::Frame() {
 	int	gameTicsToRun = latchedTicNumber - lastGameTic;
 	int i;
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {
+#ifdef __riscos__
+		// RISC OS port: tells the game which tic is the frame's last (riscos_lastTicOfFrame).
+		riscos_lastTicOfFrame = ( i == gameTicsToRun - 1 ) ? 1 : 0;
+#endif
 		RunGameTic();
 		if ( !mapSpawned ) {
 			// exited game play
@@ -11147,6 +11154,9 @@ void idSessionLocal::Frame() {
 			break;
 		}
 	}
+#ifdef __riscos__
+	riscos_lastTicOfFrame = 1;
+#endif
 
 	UpdateFramePacingStats( requestedWaitMsec, actualWaitMsec, i );
 }
@@ -11156,6 +11166,11 @@ void idSessionLocal::Frame() {
 idSessionLocal::RunGameTic
 ================
 */
+#ifdef __riscos__
+// RISC OS port: 1 while the last of a frame's game tics runs (and outside the tic loop), so the
+// game can leave work only the drawn frame needs (client effects' updates) to that tic.
+extern "C" { int riscos_lastTicOfFrame = 1; }
+#endif
 void idSessionLocal::RunGameTic() {
 	logCmd_t	logCmd;
 	usercmd_t	cmd;

@@ -7,7 +7,7 @@ engine and game code for the retail game, ported to RISC OS 5. Ported by David S
 Home page: https://davidsharp.com/riscos/quake4
 Contact (questions, bug reports): https://davidsharp.com/contact/
 
-Version 0.1.26, a test release. It plays the single-player game: on RoMac at about
+Version 0.1.27, a test release. It plays the single-player game: on RoMac at about
 40 frames a second, and on a Raspberry Pi 4 at about 25-35 frames a second (smaller,
 compressed textures, no shadows and no heat haze or glass refraction there, chosen by itself).
 Multiplayer: a server with openQ4's bots plays at about 20 frames a second on a Pi 4, and other
@@ -23,9 +23,9 @@ and fights fell to 5-8 frames a second. So by default there are no muzzle-flash 
 added lights on projectiles and explosions go too), no spent shells or bouncing debris, and
 lighter sound processing (no room reverb, a simpler resampler). On a Pi 4 at 800x600: firing
 about 21 frames a second instead of 10, a fight with one Strogg about 18 instead of 8, a bigger
-one about 15, and about 27 instead of 20 when nobody is shooting. Tracers, impacts, smoke and
-blood stay. For the full effects, *Set openQ4$FastFights 0 before starting it; the settings are
-in !openQ4.baseoq4.openq4_riscos_fastfights.
+one about 16 instead of 14, and about 27 instead of 20 when nobody is shooting. Tracers,
+impacts, smoke and blood stay. For the full effects, *Set openQ4$FastFights 0 before starting
+it; the settings are in !openQ4.baseoq4.openq4_riscos_fastfights.
 
 The frame rate shows at the top right while you play. To hide it, press the key left of 1
 (the console), type seta com_showFPS 0 and press Return, then that key again; it stays hidden.

@@ -9,6 +9,10 @@
 
 #include "../Game_local.h"
 #include "ClientEffect.h"
+#ifdef __riscos__
+extern "C" int riscos_lastTicOfFrame;
+static idCVar g_effectsLastTicOnly( "g_effectsLastTicOnly", "1", CVAR_GAME | CVAR_BOOL, "RISC OS: update client effects on a frame's last game tic only" );
+#endif
 
 /*
 ===============================================================================
@@ -197,6 +201,14 @@ void rvClientEffect::Think ( void ) {
 	if( !gameLocal.isNewFrame ) {
 		return;
 	}
+#ifdef __riscos__
+	// RISC OS port: at 15 fps a frame runs 4 game tics, and each tic updated every effect (its
+	// bind, area links and BSE service). Effects are timed, not stepped, so updating them on the
+	// frame's last tic only draws the same frame; it can end an effect up to 3 tics late.
+	if ( g_effectsLastTicOnly.GetBool() && !riscos_lastTicOfFrame ) {
+		return;
+	}
+#endif
 
 	// Check to see if the player can possibly see the effect or not
 	renderEffect.inConnectedArea = true;

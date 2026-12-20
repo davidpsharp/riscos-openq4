@@ -530,3 +530,12 @@ com_speeds frames (build/bigfight/*.cfg):
 Quake 4's effect system (muzzle flashes, tracers, impacts, sparks, smoke, the monsters' too)
 costs about a third of the frame in a fight, mostly on the CPU (game time). The back end's
 ~25 ms is the floor in that corridor.
+Then (0.1.26 settings, bse_physics/bse_debris 0: 15.2): effects' own lights off (new bse_lights)
+15.3; effects not drawn (bse_render 0) 16.3; g_decals 0 15.5; bse_useAreaCull 0 14.6 (worse). A
+profile of the fight against one with bse_enabled 0 (riscosProfRestart/riscosProfFreeze around
+it) spread the effects' cost thinly: BoundsInAreas_r/PlaneSide ~2 ms a frame, Mesa ~2 ms,
+skinning ~1 ms, BSE's own code ~1 ms. One structural waste: at 15 fps a frame runs 4 game tics,
+and every rvClientEffect updated its effect def on each (isNewFrame is true for every tic in single
+player). 0.1.27 updates them on the frame's last tic only (g_effectsLastTicOnly, default 1;
+Session.cpp sets riscos_lastTicOfFrame): 15.8 -> 16.6 fps, game time 15.8 -> 13.4 ms; muzzle
+flashes, impacts and tracers look the same. What's left in that corridor is ~25 ms of drawing.

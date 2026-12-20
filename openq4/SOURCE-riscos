@@ -62,3 +62,6 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/framework/Common.cpp: "Speed up gunfights": after the machine's cfg, exec baseoq4/openq4_riscos_fastfights.cfg (g_classicDynamicLights 0, g_muzzleFlash 0, g_brassTime 0, s_resampler Linear, s_useEAXReverb 0) unless openQ4$FastFights is "0", which execs openq4_riscos_fullfights.cfg (openQ4's defaults back). Pi 4 at 800x600: firing 9.5 -> 21 fps, a fight 7.8 -> 18.3, standing 19.9 -> 26.8. 0.1.23, 2026-12-20.
 - src/framework/licensee.h: the window title is the port's version only, "openQ4 0.1.24" (from riscos/configure.sh's -Dversion_iteration), 2026-12-20.
 - src/framework/Common.cpp: com_showFPS defaults to 1 (the frame rate shown in game), 2026-12-20.
+- src/framework/Common.cpp: riscosProfRestart and riscosProfFreeze commands (openQ4$Profile around a scripted stretch), 2026-12-20.
+- src/bse/BSE_Manager.cpp, BSE_Segment.cpp: bse_lights 0 skips effects' light segments, 2026-12-20.
+- src/framework/Session.cpp, src/game/client/ClientEffect.cpp: riscos_lastTicOfFrame; client effects update on a frame's last game tic only (g_effectsLastTicOnly, default 1), 2026-12-20.

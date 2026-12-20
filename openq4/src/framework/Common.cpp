@@ -188,6 +188,7 @@ idCVar com_showAsyncStats( "com_showAsyncStats", "0", CVAR_BOOL|CVAR_SYSTEM|CVAR
 idCVar com_showSoundDecoders( "com_showSoundDecoders", "0", CVAR_BOOL|CVAR_SYSTEM|CVAR_NOCHEAT, "show sound decoders" );
 #ifdef __riscos__
 extern "C" void riscos_prof_restart( void );
+extern "C" void riscos_prof_freeze( void );
 extern "C" void riscos_progress_line( const char *line );
 extern "C" void riscos_progress_poll( void );
 #endif
@@ -6617,6 +6618,12 @@ idCommonLocal::InitCommands
 */
 void idCommonLocal::InitCommands( void ) {
 	LevelEditor_InitCommands();
+#ifdef __riscos__
+	// RISC OS port: openQ4$Profile's sample ring from a test script: restart it where the stretch
+	// to profile begins, freeze it where it ends (it is written at exit).
+	cmdSystem->AddCommand( "riscosProfRestart", []( const idCmdArgs & ) { riscos_prof_restart(); }, CMD_FL_SYSTEM, "openQ4$Profile: drop the samples so far" );
+	cmdSystem->AddCommand( "riscosProfFreeze", []( const idCmdArgs & ) { riscos_prof_freeze(); }, CMD_FL_SYSTEM, "openQ4$Profile: stop sampling" );
+#endif
 	cmdSystem->AddCommand( "profileFrameWork", Com_ProfileFrameWork_f, CMD_FL_SYSTEM, "capture 1..60000 complete engine frames without per-frame logging into diagnostics/frame-work.csv or a named .csv; 0 stops early and writes the frames captured so far" );
 	cmdSystem->AddCommand( "error", Com_Error_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "causes an error" );
 	cmdSystem->AddCommand( "crash", Com_Crash_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "causes a crash" );

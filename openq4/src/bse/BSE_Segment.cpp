@@ -21,6 +21,9 @@
 #include "../renderer/Model_local.h"
 #include "../renderer/tr_local.h"
 #include "../framework/Session.h"
+#ifdef __riscos__
+extern idCVar bse_lights;
+#endif
 
 namespace {
 ID_INLINE int GetSegmentParticleCap() {
@@ -610,6 +613,12 @@ bool rvSegment::Check(rvBSE* effect, float time, float offset) {
 		SetExpired(true);
 		return true;
 	case SEG_LIGHT:
+#ifdef __riscos__
+		if (!bse_lights.GetBool()) {
+			SetExpired(true);
+			return true;
+		}
+#endif
 		InitLight(effect, st, mSegStartTime);
 		SetExpired(true);
 		return true;
@@ -900,7 +909,11 @@ void rvSegment::Handle(rvBSE* effect, float time) {
 		effect->UpdateSoundEmitter(st, this);
 		break;
 	case SEG_LIGHT:
-		if (st->GetEnabled()) {
+		if (st->GetEnabled()
+#ifdef __riscos__
+			&& bse_lights.GetBool()
+#endif
+			) {
 			HandleLight(effect, st, time);
 		}
 		break;
