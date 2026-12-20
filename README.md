@@ -4,10 +4,10 @@ Quake 4, played with [openQ4](https://github.com/themuffinator/openQ4) (open-sou
 game code for the retail game), ported to RISC OS 5. It draws with the GPU through RISC3D: on
 RoMac, RISC OS on Linux, or a Raspberry Pi 4 with V3DRender. Ported by David Sharp.
 
-Status: 0.1.23, a test release. It plays the single-player campaign: about 40 frames a second
+Status: 0.1.24, a test release (openQ4 engine 0.15.0, upstream commit 5c4361a). It plays the single-player campaign: about 40 frames a second
 on RoMac and 25-35 on a Pi 4 (smaller, compressed textures, no shadows or post-process effects
 there). "Speed up gunfights", on by default, drops weapon lights, spent shells and room reverb:
-fights on a Pi 4 run at about 18 instead of 8 (`*Set openQ4$FastFights 0` for the full effects). A multiplayer server with openQ4's bots runs at about 20 on a Pi 4, and
+fights on a Pi 4 run at about 18 instead of 8 (`*Set openQ4$FastFights 0` for the full effects). The frame rate shows in game by default (`seta com_showFPS 0` in the console hides it). A multiplayer server with openQ4's bots runs at about 20 on a Pi 4, and
 other machines join it over the network.
 
 Home page: https://davidsharp.com/riscos/quake4

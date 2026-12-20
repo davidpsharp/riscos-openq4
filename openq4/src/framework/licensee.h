@@ -29,7 +29,13 @@
 #define GAME_ICON						"q4icon.bmp"
 
 // caption of the main game window: "openQ4 - Version: 0.11.0-dev (2026-08-16)"
+#ifdef __riscos__
+// RISC OS port: the port's version only, "openQ4 0.1.23" (riscos/configure.sh passes VERSION as
+// the version iteration); upstream's engine version is given in the docs.
+#define GAME_WINDOW_TITLE				PROJECT_NAME " " OPENQ4_VERSION_ITERATION
+#else
 #define GAME_WINDOW_TITLE				PROJECT_NAME " - Version: " PROJECT_VERSION " (" PROJECT_VERSION_DATE ")"
+#endif
 
 #define ENGINE_VERSION					PROJECT_NAME " " PROJECT_VERSION
 

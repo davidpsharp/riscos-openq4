@@ -506,3 +506,15 @@ bse_scale 0.3: nothing. A fight: 7.8 -> 11.9 (first three) -> 13.7.
 - One setting for players (David: no menu of options, a good default): openQ4$FastFights, on unless
   0, read by Common.cpp after the machine cfg; off execs openq4_riscos_fullfights.cfg, since the fast
   values were saved with the settings. Documented in !Help.
+
+### 0.1.24: faces split again with bump mapping off; title; frame rate shown (2026-12-20)
+David saw Sgt Miller's face split down the middle again on plato (save "facelinew", Air Defense
+bunker). His settings had r_skipBump 1 (bump mapping off, tried for the firing slowdown); with
+r_skipBump 0 the face is whole, and 1 splits it again, so 0.1.9's fix holds for real bump maps.
+The flat stand-in (_flat) splits it with r_skipNewAmbient 1, r_skipSpecular 0 and
+r_useSimpleInteraction 1 too, and giving _flat alpha 128 (X = 0) didn't help (not kept), so the
+cause is elsewhere in that path: still open. r_skipBump gains nothing on a Pi (35 -> 36 fps), so
+openq4_riscos_pi.cfg keeps it at 0. RoMac with r_skipBump 1: not checked.
+Window title: the port's version only, "openQ4 0.1.24" (licensee.h, from configure.sh's
+-Dversion_iteration; upstream's 0.15.0 is in the README). com_showFPS defaults to 1; a saved
+config keeps its own value (every archived cvar is written, so older configs hold 0).
