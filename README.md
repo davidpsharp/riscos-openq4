@@ -51,5 +51,5 @@ stays SDL 2's). The image builds on riscos-doom3's `doom3-riscos-28`. Test on a 
 `tools/q4pi` and `tools/q4pi-speeds`.
 
 ## Licence
-openQ4 is GPL-3.0 with id Software's additional terms; see `openq4/LICENSE` and
+openQ4 is GPL-3.0 with id Software's additional terms; see `LICENSE` (upstream's, also `openq4/LICENSE`) and
 `openq4/LICENSES/`.
