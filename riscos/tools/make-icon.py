@@ -18,8 +18,18 @@ def emblem_mask():
             r, g, b, a = sp[x, y]
             if a > 128 and max(r, g, b) < 90:
                 mp[x, y] = 255
-    # A touch thicker, so the thin spike and horns survive at 34x34.
-    return m.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.8))
+    # Thicker (BOLD: extra pixels of stroke at 256), so the spike and horns survive at 34x34.
+    bold = int(os.environ.get("BOLD", "4"))
+    m = m.filter(ImageFilter.MaxFilter(5 + 2 * bold)).filter(ImageFilter.MinFilter(3))
+    # Larger (SCALE: the emblem's size; the glow keeps a margin), around the emblem's centre.
+    scale = float(os.environ.get("SCALE", "0.96"))
+    if scale != 1:
+        box = m.getbbox()
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        big = m.resize((round(S * scale), round(S * scale)), Image.LANCZOS)
+        m = Image.new("L", (S, S), 0)
+        m.paste(big, (round(S / 2 - cx * scale), round(S / 2 - cy * scale)))
+    return m.filter(ImageFilter.GaussianBlur(0.8))
 
 def solid(c):
     return Image.new("RGB", (S, S), c)
