@@ -1,4 +1,4 @@
-# openQ4 for RISC OS
+# openQ4 (Quake 4) for RISC OS
 
 Quake 4, played with [openQ4](https://github.com/themuffinator/openQ4) (open-source engine and
 game code for the retail game), ported to RISC OS 5. It draws with the GPU through RISC3D: on
