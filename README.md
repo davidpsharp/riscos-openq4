@@ -13,6 +13,15 @@ other machines join it over the network.
 Home page: https://davidsharp.com/riscos/quake4
 Contact (questions, bug reports): https://davidsharp.com/contact/
 
+## Screenshots
+Air Defense Bunker on a Raspberry Pi 4, drawn by its GPU through RISC3D, in the game's 800 x 600
+window (the frame rate is in the top right corner).
+
+| | |
+|---|---|
+| ![A Strogg coming up a stairway](docs/screenshots/pi4-stairs.png) | ![A long corridor in the bunker](docs/screenshots/pi4-corridor.png) |
+| ![A bunker door](docs/screenshots/pi4-door.png) | ![A bloodied bunker door](docs/screenshots/pi4-bloodied-door.png) |
+
 ## Playing
 Install it from PackMan (David's source, `https://davidsharp.com/riscos/pkg`), which also installs
 RISC3D, MesaLibs, SharedLibs, SharedUnixLibrary and ARMEABISupport. PackMan 0.9.8 or later is
