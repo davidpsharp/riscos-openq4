@@ -1,11 +1,11 @@
 # openQ4 (Quake 4) for RISC OS
 
 Quake 4, played with [openQ4](https://github.com/themuffinator/openQ4) (open-source engine and
-game code for the retail game), ported to RISC OS 5. It draws with the GPU through RISC3D: on
-RoMac, RISC OS on Linux, or a Raspberry Pi 4 with V3DRender. Ported by David Sharp using Claude AI.
+game code for the retail game), ported to RISC OS 5. It draws with the GPU through RISC3D, on a Raspberry Pi 4 with V3DRender.
+Ported by David Sharp using Claude AI.
 
-Status: 0.1.28, a test release (openQ4 engine 0.15.0, upstream commit 5c4361a). It plays the single-player campaign: about 40 frames a second
-on RoMac and 25-35 on a Pi 4 (smaller, compressed textures, no shadows or post-process effects
+Status: 0.1.29, a test release (openQ4 engine 0.15.0, upstream commit 5c4361a). It plays the single-player campaign at
+25-35 frames a second on a Pi 4 (smaller, compressed textures, no shadows or post-process effects
 there). "Speed up gunfights", on by default, drops weapon lights, spent shells, effect debris and room reverb:
 fights on a Pi 4 run at about 18 instead of 8 (`*Set openQ4$FastFights 0` for the full effects). The frame rate shows in game by default (`seta com_showFPS 0` in the console hides it). A multiplayer server with openQ4's bots runs at about 20 on a Pi 4, and
 other machines join it over the network.
@@ -47,7 +47,7 @@ It's a "mixed" program: UnixLib, libstdc++ and zlib are linked in, and Mesa (Ope
 Pi's GPU driver), SDL 2 and OpenAL are loaded at run time from `!MesaLibs` through `!SharedLibs`,
 so a newer `!MesaLibs` reaches openQ4 without a rebuild. openQ4 is written for SDL 3: the shim in
 `riscos/sdl3shim` puts SDL 3's API on SDL 2 (its functions are renamed `SDL3_*`, so that `SDL_*`
-stays SDL 2's). The image builds on riscos-doom3's `doom3-riscos-28`. Test on RoMac with `tools/q4run`, on a Pi 4 with
+stays SDL 2's). The image builds on riscos-doom3's `doom3-riscos-28`. Test on a Pi 4 with
 `tools/q4pi` and `tools/q4pi-speeds`.
 
 ## Licence
