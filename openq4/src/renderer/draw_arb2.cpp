@@ -51,6 +51,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "cg_explicit.h"
 #include <ctype.h>
 
+#if defined( __riscos__ )
+idCVar r_riscosLightStats( "r_riscosLightStats", "0", CVAR_RENDERER | CVAR_INTEGER, "RISC OS (diagnostic): every N frames, print each lit light's interaction counts" );
+#endif
+
 #ifndef GL_TEXTURE_CUBE_MAP_SEAMLESS
 #define GL_TEXTURE_CUBE_MAP_SEAMLESS 0x884F
 #endif
@@ -17498,6 +17502,24 @@ void RB_ARB2_DrawInteractions( void ) {
 			continue;
 		}
 
+#if defined( __riscos__ )
+		if ( r_riscosLightStats.GetInteger() > 0 ) {
+			// RISC OS port (diagnostic): every N frames, list the view's lights by receivers.
+			static int lastFrame = -1;
+			if ( backEnd.frameCount % r_riscosLightStats.GetInteger() == 0 && backEnd.viewDef->viewEntitys ) {
+				int n[3] = { 0, 0, 0 };
+				const drawSurf_t *lists[3] = { vLight->localInteractions, vLight->globalInteractions, vLight->translucentInteractions };
+				for ( int l = 0; l < 3; l++ ) for ( const drawSurf_t *ds = lists[l]; ds; ds = ds->nextOnLight ) n[l]++;
+				if ( lastFrame != backEnd.frameCount ) { lastFrame = backEnd.frameCount; common->Printf( "LIGHTS frame %d\n", backEnd.frameCount ); }
+				const idRenderLightLocal *ld = vLight->lightDef;
+				common->Printf( "LIGHT %d+%d+%d %s r=%.0f,%.0f,%.0f col=%.2f,%.2f,%.2f %s%s\n", n[0], n[1], n[2],
+					vLight->lightShader->GetName(), ld ? ld->parms.lightRadius[0] : 0.0f, ld ? ld->parms.lightRadius[1] : 0.0f,
+					ld ? ld->parms.lightRadius[2] : 0.0f, ld ? ld->parms.shaderParms[0] : 0.0f, ld ? ld->parms.shaderParms[1] : 0.0f,
+					ld ? ld->parms.shaderParms[2] : 0.0f, ld && ld->parms.pointLight ? "point" : "proj",
+					ld && ld->parms.noShadows ? " noshadows" : "" );
+			}
+		}
+#endif
 		g_shadowMapStats.totalLights++;
 		RB_ShadowMapStatsAccumulateCasterPolicy( vLight );
 

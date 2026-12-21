@@ -839,6 +839,9 @@ int				time_gameFrame;
 int				time_gameDraw;
 int				time_frontend;			// renderSystem frontend time
 int				time_backend;			// renderSystem backend time
+#ifdef __riscos__
+static int		riscos_timeSession, riscos_timeUpdateScreen;	// com_speeds: session->Frame, UpdateScreen
+#endif
 
 int				com_frameTime;			// simulation time for the current frame in milliseconds
 int				com_frameRealTime;		// presentation time for the current frame in milliseconds
@@ -7214,11 +7217,21 @@ void idCommonLocal::Frame( void ) {
 			Common_MarkFrameWork(openq4::FrameWorkPhase::Session);
 		}
 	} else {
+#ifdef __riscos__
+			const int riscosT0 = Sys_Milliseconds();
+			session->Frame();
+			const int riscosT1 = Sys_Milliseconds();
+			Common_MarkFrameWork(openq4::FrameWorkPhase::Session);
+			session->UpdateScreen( false );
+			riscos_timeSession += riscosT1 - riscosT0;
+			riscos_timeUpdateScreen += Sys_Milliseconds() - riscosT1;
+#else
 			session->Frame();
 			Common_MarkFrameWork(openq4::FrameWorkPhase::Session);
 
 			// normal, in-sequence screen update
 			session->UpdateScreen( false );
+#endif
 		}
 		Common_MarkFrameWork(openq4::FrameWorkPhase::Draw);
 
@@ -7228,7 +7241,15 @@ void idCommonLocal::Frame( void ) {
 			int		nowTime = Sys_Milliseconds();
 			int		com_frameMsec = nowTime - lastTime;
 			lastTime = nowTime;
+#ifdef __riscos__
+			// RISC OS port: also the session step (game tics, sound), the screen update (game draw,
+			// front and back end, swap) and the game's draw call, to find the time outside gfr/rf/bk.
+			Printf( "frame:%i all:%3i gfr:%3i rf:%3i bk:%3i ss:%3i us:%3i gd:%3i\n", com_frameNumber, com_frameMsec, time_gameFrame, time_frontend, time_backend, riscos_timeSession, riscos_timeUpdateScreen, time_gameDraw );
+			riscos_timeSession = 0;
+			riscos_timeUpdateScreen = 0;
+#else
 			Printf( "frame:%i all:%3i gfr:%3i rf:%3i bk:%3i\n", com_frameNumber, com_frameMsec, time_gameFrame, time_frontend, time_backend );
+#endif
 			time_gameFrame = 0;
 			time_gameDraw = 0;
 		}	

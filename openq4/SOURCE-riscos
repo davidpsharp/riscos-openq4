@@ -66,3 +66,5 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/bse/BSE_Manager.cpp, BSE_Segment.cpp: bse_lights 0 skips effects' light segments, 2026-12-20.
 - src/framework/Session.cpp, src/game/client/ClientEffect.cpp: riscos_lastTicOfFrame; client effects update on a frame's last game tic only (g_effectsLastTicOnly, default 1), 2026-12-20.
 - src/ui/retained/Runtime.cpp: square loading-screen pictures (gfx/guis/loadscreens/) reported as 4:3, their real shape, so the generic emblem is not drawn a third too tall, 2026-12-20.
+- src/framework/Common.cpp: com_speeds also prints ss (session->Frame: game tics, sound), us (UpdateScreen: game draw, front and back end, swap) and gd (the game's draw call), 2026-12-21.
+- src/renderer/draw_arb2.cpp: r_riscosLightStats N (diagnostic): every N frames, each lit light's local+global+translucent receivers, shader, radius and colour, 2026-12-21.
