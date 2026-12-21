@@ -3559,7 +3559,12 @@ static bool R_EffectBoundsAreaVisible( const idRenderWorldLocal *world, const rv
 }
 
 static bool R_CullEffectByArea( const idRenderWorldLocal *world, const rvRenderEffectLocal *def, bool requireCachedRenderBounds = false ) {
+#if defined( __riscos__ )
+	extern idCVar r_riscosSkyEffectAreaCull;
+	if ( !bse_useAreaCull.GetBool() || R_EffectUsesViewModelDepth( def ) || ( R_IsPortalSkyView() && !r_riscosSkyEffectAreaCull.GetBool() ) ) {
+#else
 	if ( !bse_useAreaCull.GetBool() || R_EffectUsesViewModelDepth( def ) || R_IsPortalSkyView() ) {
+#endif
 		return false;
 	}
 
@@ -3578,6 +3583,9 @@ static bool R_CullEffectByArea( const idRenderWorldLocal *world, const rvRenderE
 // RISC OS port: the portal-sky view (rendered first, view -1, on outdoor maps) skipped this test, so
 // BSE built the particles of every effect in the level (203 on convoy1, ~20 us each) and the frustum
 // test after RenderEffect, against the same frustum, then dropped nearly all of them: ~4 ms a frame.
+// ... and the portal-area test, skipped there too: storage1's sky view built and drew 35 of the
+// level's effects (206 surfaces) that only the main view's areas hold: sweep 44-48 -> 60 fps.
+idCVar r_riscosSkyEffectAreaCull( "r_riscosSkyEffectAreaCull", "1", CVAR_RENDERER | CVAR_BOOL, "RISC OS: portal-area-cull effects in the portal-sky view too" );
 idCVar r_riscosSkyEffectCull( "r_riscosSkyEffectCull", "1", CVAR_RENDERER | CVAR_BOOL, "RISC OS: frustum-cull effects before building them in the portal-sky view too" );
 #endif
 static bool R_CullEffectByFrustum( const rvRenderEffectLocal *def, bool requireCachedRenderBounds = false ) {
