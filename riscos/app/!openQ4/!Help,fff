@@ -7,7 +7,7 @@ engine and game code for the retail game, ported to RISC OS 5. Ported by David S
 Home page: https://davidsharp.com/riscos/quake4
 Contact (questions, bug reports): https://davidsharp.com/contact/
 
-Version 0.1.31, a test release. It plays the single-player game on a Raspberry Pi 4 at about
+Version 0.1.32, a test release. It plays the single-player game on a Raspberry Pi 4 at about
 25-35 frames a second (smaller, compressed textures, no shadows and no heat haze or glass
 refraction there, chosen by itself). The machine gun's scope doesn't blur the view around
 its lens there either: that halved the frame rate of a fight while zoomed. On a Pi a surface
@@ -23,7 +23,8 @@ menus doesn't last. To choose them yourself, *Set openQ4$Machine none before sta
 Speed up gunfights (on unless you turn it off): firing used to halve the frame rate on a Pi 4,
 and fights fell to 5-8 frames a second. So by default there are no muzzle-flash lights (openQ4's
 added lights on projectiles and explosions go too), no spent shells or bouncing debris, and
-lighter sound processing (no room reverb, a simpler resampler). On a Pi 4 at 800x600: firing
+lighter sound processing (no room reverb, a simpler resampler), and Quake 4's own crosshair
+instead of openQ4's animated one. On a Pi 4 at 800x600: firing
 about 21 frames a second instead of 10, a fight with one Strogg about 18 instead of 8, a bigger
 one about 16 instead of 14, and about 27 instead of 20 when nobody is shooting. Tracers,
 impacts, smoke and blood stay. For the full effects, *Set openQ4$FastFights 0 before starting
