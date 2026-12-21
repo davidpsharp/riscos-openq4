@@ -1701,6 +1701,15 @@ idInteraction::HasShadows
 ===============
 */
 ID_INLINE bool idInteraction::HasShadows( void ) const {
+#if defined( __riscos__ )
+	// RISC OS port: with r_shadows 0 (the Pi's cfg) nothing draws a shadow, yet every interaction
+	// was culled, scissored and built (shadow volumes for each animated model and light, each frame)
+	// as if it cast one: ~3 ms a fight frame in AddActiveInteraction. Changing r_shadows rebuilds
+	// the interactions (idRenderSystemLocal, "Interaction shadow state ... is baked in").
+	if ( !r_shadows.GetBool() ) {
+		return false;
+	}
+#endif
 	return ( !lightDef->parms.noShadows
 		&& !lightDef->parms.noDynamicShadows
 		&& !entityDef->parms.noShadow

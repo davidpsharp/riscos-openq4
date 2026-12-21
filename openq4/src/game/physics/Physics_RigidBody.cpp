@@ -19,6 +19,10 @@ const float RB_WATER_FRICTION_SCALE = 20.0f;
 // openQ4: fraction of a submerged body's weight the liquid holds up. Below 1 everything still
 // sinks, just slowly, which is what Quake's crates and gibs do.
 const float RB_LIQUID_BUOYANCY = 0.8f;
+#if defined( __riscos__ )
+idCVar rb_riscosRestDebug( "rb_riscosRestDebug", "", CVAR_GAME, "RISC OS (diagnostic): name of a rigid body to report rest state" );
+idCVar rb_riscosRestAfterMsec( "rb_riscosRestAfterMsec", "1500", CVAR_GAME | CVAR_INTEGER, "RISC OS: rest a touching rigid body that has stayed within 4 units of one point this long (0: only the stock test)" );
+#endif
 
 static ID_INLINE int RigidBodyClipMask( int clipMask ) {
 	// openQ4: liquids are passed through, not collided with - all three of them, not just water
@@ -467,6 +471,9 @@ idPhysics_RigidBody::idPhysics_RigidBody
 ================
 */
 idPhysics_RigidBody::idPhysics_RigidBody( void ) {
+#if defined( __riscos__ )
+	riscosSlowMsec = 0;
+#endif
 
 	// set default rigid body properties
 	SetClipMask( MASK_SOLID );
@@ -1104,7 +1111,29 @@ bool idPhysics_RigidBody::EvaluateLegacy( int timeStepMSec, int endTimeMSec ) {
 #endif
 
 		// check if the body has come to rest
+#if defined( __riscos__ )
+		// RISC OS port: a barrel on its side touches along a line, so it never passes TestIfAtRest
+		// (three contacts round the centre of mass); one in the bigfight save rocked to and fro at
+		// ~15 units/s within 2 units of one spot for ever, thinking on every tic far out of sight
+		// (0.2 ms a tic). Rest a touching body that has stayed within 4 units of one point for
+		// rb_riscosRestAfterMsec; anything really moving leaves that and starts again; a hit wakes it.
+		bool riscosRest = false;
+		if ( rb_riscosRestAfterMsec.GetInteger() > 0 && contacts.Num() > 0 && !hasMaster ) {
+			if ( riscosSlowMsec > 0 && ( current.i.position - riscosAnchor ).LengthSqr() < Square( 4.0f ) ) {
+				riscosSlowMsec += timeStepMSec;
+				riscosRest = riscosSlowMsec >= rb_riscosRestAfterMsec.GetInteger();
+			} else {
+				riscosAnchor = current.i.position;
+				riscosSlowMsec = 1;
+			}
+		} else {
+			riscosSlowMsec = 0;
+		}
+		if ( TestIfAtRest() || riscosRest ) {
+			riscosSlowMsec = 0;
+#else
 		if ( TestIfAtRest() ) {
+#endif
 			// put to rest
 			Rest();
 			cameToRest = true;

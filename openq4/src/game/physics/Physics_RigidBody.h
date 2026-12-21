@@ -158,6 +158,10 @@ private:
 	bool					dropToFloor;				// true if dropping to the floor and putting to rest
 	bool					testSolid;					// true if testing for solid when dropping to the floor
 	bool					noImpact;					// if true do not activate when another object collides
+#if defined( __riscos__ )
+	int						riscosSlowMsec;				// RISC OS: how long it has stayed near riscosAnchor without resting
+	idVec3					riscosAnchor;
+#endif
 	bool					noContact;					// if true do not determine contacts and no contact friction
 
 	// master

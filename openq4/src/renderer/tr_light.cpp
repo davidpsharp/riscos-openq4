@@ -4297,8 +4297,17 @@ void R_AddModelSurfaces( void ) {
 		}
 
 		// add the ambient surface if it has a visible rectangle
+#if defined( __riscos__ )
+		extern idCVar r_riscosFrontEndStats; extern double riscosAMS[3];
+		const bool riscosT = r_riscosFrontEndStats.GetInteger() > 0;
+		double riscosA0 = riscosT ? idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() : 0.0, riscosA1;
+#define RISCOS_AMS( k ) if ( riscosT ) { riscosA1 = idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); riscosAMS[k] += riscosA1 - riscosA0; riscosA0 = riscosA1; }
+#else
+#define RISCOS_AMS( k )
+#endif
 		if ( !vEntity->scissorRect.IsEmpty() ) {
 			model = R_EntityDefDynamicModel( vEntity->entityDef );
+			RISCOS_AMS( 0 )
 			if ( model == NULL || model->NumSurfaces() <= 0 ) {
 				continue;
 			}
@@ -4306,6 +4315,7 @@ void R_AddModelSurfaces( void ) {
 			R_ShadowMapNoteEntityModel( vEntity->entityDef, model );
 
 			R_AddAmbientDrawsurfs( vEntity );
+			RISCOS_AMS( 1 )
 			tr.pc.c_visibleViewEntities++;
 		} else {
 			tr.pc.c_shadowViewEntities++;
@@ -4327,6 +4337,7 @@ void R_AddModelSurfaces( void ) {
 			}
 			inter->AddActiveInteraction();
 		}
+		RISCOS_AMS( 2 )
 	}
 }
 

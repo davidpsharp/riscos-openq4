@@ -1473,7 +1473,43 @@ a mirror / remote location, or a 3D view on a gui surface.
 Parms will typically be allocated with R_FrameAlloc
 ================
 */
+#if defined( __riscos__ )
+// RISC OS port (diagnostic): r_riscosFrontEndStats N: every N frames, where R_RenderView's time goes
+idCVar r_riscosFrontEndStats( "r_riscosFrontEndStats", "0", CVAR_RENDERER | CVAR_INTEGER, "RISC OS (diagnostic): every N frames, print R_RenderView's phases in us" );
+double riscosAMS[3];
+static double riscosFT[2][10]; static int riscosFTViews[2], riscosFTFrames, riscosFTLastFrame = -1;
+static double RiscosFTNow( void ) { return idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); }
+#define RISCOS_FT_BEGIN const int riscosFTKind = 0; double riscosFT0 = RiscosFTNow(), riscosFT1;
+#define RISCOS_FT( k ) riscosFT1 = RiscosFTNow(); riscosFT[riscosFTKind][k] += riscosFT1 - riscosFT0; riscosFT0 = riscosFT1;
+static void RiscosFTView( void ) {
+	const int n = r_riscosFrontEndStats.GetInteger();
+	if ( n <= 0 ) {
+		return;
+	}
+	if ( tr.frameCount != riscosFTLastFrame ) {
+		riscosFTLastFrame = tr.frameCount;
+		if ( ++riscosFTFrames > n ) {
+			const double f = riscosFTFrames - 1;
+			const double *t = riscosFT[0];
+			common->Printf( "FRONTEND us/frame (%.1f views): setup %.0f matrices %.0f findLightsEnts %.0f constrain %.0f lights %.0f models %.0f effects %.0f outlinesRemove %.0f sortSubviews %.0f drawCmd %.0f\n",
+				riscosFTViews[0] / f, t[0] / f, t[1] / f, t[2] / f, t[3] / f, t[4] / f, t[5] / f, t[6] / f, t[7] / f, t[8] / f, t[9] / f );
+			common->Printf( "FRONTEND models us/frame: dynamicModel %.0f ambientSurfs %.0f interactions %.0f\n", riscosAMS[0] / f, riscosAMS[1] / f, riscosAMS[2] / f );
+			memset( riscosAMS, 0, sizeof( riscosAMS ) );
+			memset( riscosFT, 0, sizeof( riscosFT ) );
+			riscosFTViews[0] = riscosFTViews[1] = 0;
+			riscosFTFrames = 1;
+		}
+	}
+	riscosFTViews[0]++;
+}
+#else
+#define RISCOS_FT_BEGIN
+#define RISCOS_FT( k )
+static void RiscosFTView( void ) {}
+#endif
+
 void R_RenderView( viewDef_t *parms ) {
+	RISCOS_FT_BEGIN
 	viewDef_t		*oldView;
 
 	if ( parms->renderView.width <= 0 || parms->renderView.height <= 0 ) {
@@ -1517,6 +1553,7 @@ void R_RenderView( viewDef_t *parms ) {
 	}
 
 	// set the matrix for world space to eye space
+	RISCOS_FT( 0 );
 	R_SetViewMatrix( tr.viewDef );
 	if ( reportViewBuildTimes ) {
 		const int now = Sys_Milliseconds();
@@ -1553,6 +1590,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// identify all the visible portalAreas, and the entityDefs and
 	// lightDefs that are in them and pass culling.
 	const int visibilityStart = Sys_Milliseconds();
+	RISCOS_FT( 1 );
 	static_cast<idRenderWorldLocal *>(parms->renderWorld)->FindViewLightsAndEntities();
 	viewBuildVisibilityMsec = Sys_Milliseconds() - visibilityStart;
 	R_RendererMetrics_AddVisibilityMsec( viewBuildVisibilityMsec );
@@ -1561,6 +1599,7 @@ void R_RenderView( viewDef_t *parms ) {
 	}
 
 	// constrain the view frustum to the view lights and entities
+	RISCOS_FT( 2 );
 	R_ConstrainViewFrustum();
 	if ( reportViewBuildTimes ) {
 		const int now = Sys_Milliseconds();
@@ -1571,6 +1610,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// make sure that interactions exist for all light / entity combinations
 	// that are visible
 	// add any pre-generated light shadows, and calculate the light shader values
+	RISCOS_FT( 3 );
 	R_AddLightSurfaces();
 	if ( reportViewBuildTimes ) {
 		const int now = Sys_Milliseconds();
@@ -1580,6 +1620,7 @@ void R_RenderView( viewDef_t *parms ) {
 
 	// adds ambient surfaces and create any necessary interaction surfaces to add to the light
 	// lists
+	RISCOS_FT( 4 );
 	R_AddModelSurfaces();
 	if ( reportViewBuildTimes ) {
 		const int now = Sys_Milliseconds();
@@ -1588,6 +1629,7 @@ void R_RenderView( viewDef_t *parms ) {
 	}
 
 	// submit dynamic effect surfaces after the model pass has initialized drawSurf lists
+	RISCOS_FT( 5 );
 	R_AddEffectSurfaces();
 	if ( reportViewBuildTimes ) {
 		const int now = Sys_Milliseconds();
@@ -1598,6 +1640,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// Force in the entities that want an outline wherever they are, now that every
 	// pass which walks viewEntitys or builds interactions has run. Their surfaces
 	// land on their own list, so R_SortDrawSurfs below never sees them either.
+	RISCOS_FT( 6 );
 	R_AddThroughWorldOutlines();
 
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
@@ -1612,6 +1655,7 @@ void R_RenderView( viewDef_t *parms ) {
 	}
 
 	// sort all the ambient surfaces for translucency ordering
+	RISCOS_FT( 7 );
 	R_SortDrawSurfs();
 	if ( reportViewBuildTimes ) {
 		const int now = Sys_Milliseconds();
@@ -1657,6 +1701,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// that view. Keep the command adjacent so both renderer backends consume
 	// the same viewDef lifetime and ordering contract.
 	R_AddSpecialEffects( parms );
+	RISCOS_FT( 8 );
 	R_AddDrawViewCmd( parms );
 	if ( reportViewBuildTimes ) {
 		const int now = Sys_Milliseconds();
@@ -1687,6 +1732,8 @@ void R_RenderView( viewDef_t *parms ) {
 
 	// restore view in case we are a subview
 	tr.viewDef = oldView;
+	RISCOS_FT( 9 );
+	RiscosFTView();
 }
 
 
