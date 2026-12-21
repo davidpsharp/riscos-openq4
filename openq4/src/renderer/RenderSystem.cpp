@@ -29,6 +29,22 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #include "tr_local.h"
+#if defined( __riscos__ )
+static struct { void *caller; int calls; double us; } riscosBIA[16];
+void RiscosBIAStat( void *caller, double us ) {
+	for ( int i = 0; i < 16; i++ ) {
+		if ( riscosBIA[i].caller == caller || riscosBIA[i].caller == NULL ) {
+			riscosBIA[i].caller = caller; riscosBIA[i].calls++; riscosBIA[i].us += us; return;
+		}
+	}
+}
+void RiscosBIAPrint( void ) {
+	for ( int i = 0; i < 16 && riscosBIA[i].caller != NULL; i++ ) {
+		common->Printf( "BIA %08x calls:%i us:%.0f\n", (unsigned)(size_t)riscosBIA[i].caller, riscosBIA[i].calls, riscosBIA[i].us );
+	}
+	memset( riscosBIA, 0, sizeof( riscosBIA ) );
+}
+#endif
 #include "Model_local.h"
 #include "ModernGLExecutor.h"
 #include "RendererBootstrap.h"
@@ -267,6 +283,8 @@ static void R_PerformanceCounters( void ) {
 		extern double riscosCalcBoundsUs; extern int riscosCalcBoundsCalls;
 		common->Printf( "MD5BOUNDS calls:%i us:%.0f\n", riscosCalcBoundsCalls, riscosCalcBoundsUs );
 		riscosCalcBoundsUs = 0; riscosCalcBoundsCalls = 0;
+		extern void RiscosBIAPrint( void );
+		RiscosBIAPrint();
 	}
 #endif
 	if ( r_showDynamic.GetBool() ) {

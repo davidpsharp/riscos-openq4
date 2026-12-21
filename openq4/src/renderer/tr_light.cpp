@@ -105,6 +105,9 @@ idCVar bse_respectConnectedArea(
 	"0",
 	CVAR_RENDERER | CVAR_BOOL,
 	"if 1, cull effect defs when parms.inConnectedArea is false (legacy portal gating)");
+#if defined( __riscos__ )
+idCVar r_riscosEffectAreaPad( "r_riscosEffectAreaPad", "0", CVAR_RENDERER | CVAR_FLOAT, "RISC OS: an effect keeps the portal areas of its bounds (padded by this much) while its bounds stay inside; -1 looks them up every time. Padding keeps hidden effects drawn" );
+#endif
 idCVar bse_useAreaCull(
 	"bse_useAreaCull",
 	"1",
@@ -3499,6 +3502,46 @@ static bool R_EffectBoundsAreaVisible( const idRenderWorldLocal *world, const rv
 		}
 	}
 
+#if defined( __riscos__ )
+	// RISC OS port: the walk down the area tree cost ~30 us an effect (64 a frame in a fight, ~2 ms),
+	// mostly for hidden looping effects whose bounds don't change while they wait. Keep the areas of
+	// the box looked up and reuse them while the bounds stay within a unit of it: at most the areas of
+	// a slightly bigger box, so the cache can keep an effect but never cull one. (A 32-unit pad, or
+	// reusing a big box's areas for bounds that shrank inside it, kept ~50% more hidden effects drawn.)
+	rvRenderEffectLocal *mutableDef = const_cast<rvRenderEffectLocal *>( def );
+	const float pad = r_riscosEffectAreaPad.GetFloat();
+	if ( pad >= 0.0f ) {
+		idBounds inner = mutableDef->riscosAreaBounds;
+		inner.ExpandSelf( -1.0f - pad );
+		if ( !mutableDef->riscosAreasValid || !mutableDef->riscosAreaBounds.ContainsPoint( worldBounds[0] )
+			|| !mutableDef->riscosAreaBounds.ContainsPoint( worldBounds[1] )
+			|| inner.ContainsPoint( worldBounds[0] ) || inner.ContainsPoint( worldBounds[1] ) ) {
+			idBounds padded = worldBounds;
+			padded.ExpandSelf( pad );
+			bool usable = true;
+			for ( int axis = 0; axis < 3; ++axis ) {
+				usable = usable && padded[1][axis] - padded[0][axis] < 1e4f;
+			}
+			mutableDef->riscosAreasValid = usable;
+			if ( usable ) {
+				mutableDef->riscosAreaBounds = padded;
+				mutableDef->riscosNumAreas = world->BoundsInAreas( padded, mutableDef->riscosAreas, 32 );
+			}
+		}
+		if ( mutableDef->riscosAreasValid ) {
+			if ( mutableDef->riscosNumAreas <= 0 || mutableDef->riscosNumAreas >= 32 ) {
+				return true;
+			}
+			for ( int areaIndex = 0; areaIndex < mutableDef->riscosNumAreas; ++areaIndex ) {
+				const int areaNum = mutableDef->riscosAreas[areaIndex];
+				if ( areaNum >= 0 && areaNum < world->NumAreas() && world->portalAreas[areaNum].viewCount == tr.viewCount ) {
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+#endif
 	int areas[32];
 	const int numAreas = world->BoundsInAreas( worldBounds, areas, sizeof( areas ) / sizeof( areas[0] ) );
 	if ( numAreas <= 0 ) {

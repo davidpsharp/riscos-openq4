@@ -1478,6 +1478,17 @@ int idRenderWorldLocal::BoundsInAreas( const idBounds &bounds, int *areas, int m
 	if ( !areaNodes ) {
 		return numAreas;
 	}
+#if defined( __riscos__ )
+	// RISC OS port (diagnostic): r_showDynamic also lists BoundsInAreas' callers
+	extern void RiscosBIAStat( void *caller, double us );
+	extern idCVar r_showDynamic;
+	if ( r_showDynamic.GetBool() ) {
+		const double t0 = idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond();
+		BoundsInAreas_r( 0, bounds, areas, &numAreas, maxAreas );
+		RiscosBIAStat( __builtin_return_address( 0 ), idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() - t0 );
+		return numAreas;
+	}
+#endif
 	BoundsInAreas_r( 0, bounds, areas, &numAreas, maxAreas );
 	return numAreas;
 }

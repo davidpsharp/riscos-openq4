@@ -519,6 +519,13 @@ public:
 	int index;
 	idRenderModel* dynamicModel;
 	int dynamicModelFrameCount;
+#if defined( __riscos__ )
+	// RISC OS port: the portal areas a padded box round the effect touches (R_EffectBoundsAreaVisible)
+	bool riscosAreasValid = false;
+	int riscosNumAreas = 0;
+	int riscosAreas[32];
+	idBounds riscosAreaBounds;
+#endif
 };
 // RAVEN END
 
