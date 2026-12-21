@@ -68,3 +68,4 @@ RISC OS port changes are marked __riscos__ or "RISC OS port". Files changed:
 - src/ui/retained/Runtime.cpp: square loading-screen pictures (gfx/guis/loadscreens/) reported as 4:3, their real shape, so the generic emblem is not drawn a third too tall, 2026-12-20.
 - src/framework/Common.cpp: com_speeds also prints ss (session->Frame: game tics, sound), us (UpdateScreen: game draw, front and back end, swap) and gd (the game's draw call), 2026-12-21.
 - src/renderer/draw_arb2.cpp: r_riscosLightStats N (diagnostic): every N frames, each lit light's local+global+translucent receivers, shader, radius and colour, 2026-12-21.
+- src/renderer/draw_arb2.cpp: r_riscosMultiLight N (2-4): with r_shadows 0, opaque interactions of non-ambient lights are collected and each receiver drawn once for up to N lights by a GLSL version of interaction.vfp (lights zeroed outside their volumes and on the far side, per-light clamp), 2026-12-21.

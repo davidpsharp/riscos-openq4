@@ -539,3 +539,26 @@ and every rvClientEffect updated its effect def on each (isNewFrame is true for 
 player). 0.1.27 updates them on the frame's last tic only (g_effectsLastTicOnly, default 1;
 Session.cpp sets riscos_lastTicOfFrame): 15.8 -> 16.6 fps, game time 15.8 -> 13.4 ms; muzzle
 flashes, impacts and tracers look the same. What's left in that corridor is ~25 ms of drawing.
+
+### Overnight speed campaign (plato, 2026-12-21; full log build/overnight/LOG.md)
+Tools: build/overnight/fight.sh (bigfight runs, STATS=1 for openQ4$GLStats/V3DM$Stats/V3DRender
+counters, PI_SET for a system variable), phases.sh (per-PHASE averages: cfgs switch cvars mid-fight
+with normal stretches between, so the fight's drift shows), shots.sh (screenshots by phase).
+com_speeds on RISC OS also prints ss (session->Frame), us (UpdateScreen) and gd (game draw).
+- The scope: zoomed with the machine gun, a fight ran at 8.6 fps against 14.5-19 unzoomed. Not the
+  classic scope's hs/SniperBlur nor Raven's special-effect blur: openQ4's retained scope
+  (guis/weapons/machinegun_scope.rui, backdrop-blur 13.5dp) blurred the view behind its lens every
+  frame (window copy, two full-resolution Gaussian passes into FBOs; GPU ~50 ms a frame, SwapWindow
+  waiting 48 ms). Pi cfg ui_retainedOpaqueBacking 1 (no soft focus): zoomed 8.6 -> 19.0 fps, the
+  scope's ring, tint and darkened surround unchanged. 0.1.30.
+- Where a fight frame goes (~60 ms, 16 fps): game tics ~15 (4 tics a frame), front end 9, HUD
+  ~4.5 (retained Remastered: CPU 2.8 ms, 23 draws, ~9000 vertices; Classic ~2 ms cheaper),
+  in-world GUIs ~2, back end ~25: ~950 draws (depth 155, lights 600-650, shader 120-200, fog 17)
+  at ~19 us each in Mesa (V3DM$CallTime; a depth draw ~10 us, a lighting draw ~20 us). GPU busy
+  ~15%, V3DRender waits negligible: CPU-bound in Mesa's per-draw work.
+- r_skipInteractions: back end 25 -> 13 ms (the lighting draws are the biggest single cost);
+  constant bump+specular textures save ~1.7 ms only; each interaction has its own light-culled
+  triangles (608 receivers for 609 interactions), so drawing several lights per surface in one
+  pass (possible with r_shadows 0) needs whole-surface draws and a combined shader: parked.
+- No gain (phased, within noise): s_useOcclusion 0, s_constantAmplitude 1, com_showFPS 0,
+  s_maxEmitterChannels 24, ui_hudLayout 2. No hitches: no frame over 150 ms in the fights.
