@@ -3574,8 +3574,19 @@ static bool R_CullEffectByArea( const idRenderWorldLocal *world, const rvRenderE
 	return !R_EffectBoundsAreaVisible( world, def, requireCachedRenderBounds );
 }
 
+#if defined( __riscos__ )
+// RISC OS port: the portal-sky view (rendered first, view -1, on outdoor maps) skipped this test, so
+// BSE built the particles of every effect in the level (203 on convoy1, ~20 us each) and the frustum
+// test after RenderEffect, against the same frustum, then dropped nearly all of them: ~4 ms a frame.
+idCVar r_riscosSkyEffectCull( "r_riscosSkyEffectCull", "1", CVAR_RENDERER | CVAR_BOOL, "RISC OS: frustum-cull effects before building them in the portal-sky view too" );
+#endif
 static bool R_CullEffectByFrustum( const rvRenderEffectLocal *def, bool requireCachedRenderBounds = false ) {
+#if defined( __riscos__ )
+	if ( !bse_useFrustumCull.GetBool() || R_EffectUsesViewModelDepth( def ) || R_ShouldDisableEntityCullingForLevelshot()
+		|| ( R_IsPortalSkyView() && !r_riscosSkyEffectCull.GetBool() ) ) {
+#else
 	if ( !bse_useFrustumCull.GetBool() || R_EffectUsesViewModelDepth( def ) || R_ShouldDisableEntityCullingForLevelshot() || R_IsPortalSkyView() ) {
+#endif
 		return false;
 	}
 
@@ -3719,7 +3730,18 @@ void R_AddEffectSurfaces(void) {
 			const float ownerTimeSeconds = static_cast<float>(def->gameTime) * 0.001f;
 			const float presentationTimeSeconds = tr.viewDef->floatTime;
 			def->updateFramenum = tr.frameCount;
+#if defined( __riscos__ )
+			extern idCVar r_riscosFrontEndStats; extern double riscosAMS[7];
+			const double riscosS0 = r_riscosFrontEndStats.GetInteger() > 0 ? idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() : 0.0;
+			const bool riscosExpired = bse->ServiceEffect(def, ownerTimeSeconds, presentationTimeSeconds);
+			if ( r_riscosFrontEndStats.GetInteger() > 0 ) {
+				riscosAMS[5] += idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() - riscosS0;
+				riscosAMS[6] += 1.0;
+			}
+			if (riscosExpired) {
+#else
 			if (bse->ServiceEffect(def, ownerTimeSeconds, presentationTimeSeconds)) {
+#endif
 				++expired;
 				if (def->dynamicModel) {
 					delete def->dynamicModel;
@@ -4298,7 +4320,7 @@ void R_AddModelSurfaces( void ) {
 
 		// add the ambient surface if it has a visible rectangle
 #if defined( __riscos__ )
-		extern idCVar r_riscosFrontEndStats; extern double riscosAMS[3];
+		extern idCVar r_riscosFrontEndStats; extern double riscosAMS[7];
 		const bool riscosT = r_riscosFrontEndStats.GetInteger() > 0;
 		double riscosA0 = riscosT ? idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() : 0.0, riscosA1;
 #define RISCOS_AMS( k ) if ( riscosT ) { riscosA1 = idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); riscosAMS[k] += riscosA1 - riscosA0; riscosA0 = riscosA1; }

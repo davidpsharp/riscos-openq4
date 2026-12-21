@@ -13564,6 +13564,128 @@ struct riscosMLProgram_t {
 };
 static riscosMLProgram_t riscosMLProgram[RISCOS_ML_MAX + 1];
 
+// r_riscosMLDepth: the depth pass leaves out the opaque surfaces multi-light will draw, and
+// multi-light's first draw of each writes its depth and colour (replace, depth LESS) instead of adding
+// to the depth pass's black: ~150 fewer draws a fight frame. Surfaces it won't draw get the depth pass
+// just before its draws; translucent interactions wait until after them (they'd be painted over).
+idCVar r_riscosMLDepth( "r_riscosMLDepth", "0", CVAR_RENDERER | CVAR_BOOL, "RISC OS: with r_riscosMultiLight, its first draw of an opaque surface also fills its depth (no depth-pass draw)" );
+bool RB_RiscosMLDepthCandidate( const drawSurf_t *surf );	// draw_common.cpp
+static bool riscosMLDepthActive;
+static bool riscosMLDepthFilled;
+static idList<drawSurf_t *> riscosMLDepthCand;			// sorted by geo, space, material
+static idList<char> riscosMLDepthState;					// 0 waiting, 1 an ML draw will fill it, 2 depth-pass filled, 3 drawn
+static idList<drawSurf_t *> riscosMLDepthOthers;
+static idList<const viewLight_t *> riscosMLDeferredTranslucent;
+struct riscosMLDeferred_t { const viewLight_t *vLight; const drawSurf_t *surf; bool single; };
+static idList<riscosMLDeferred_t> riscosMLDeferredClassic;	// classic-path interactions: they test depth EQUAL
+static void RB_DrawMaterialInteractions( const drawSurf_t *surf );
+static int RB_RiscosMLActive( void );
+
+static bool RB_RiscosMLDepthLess( const drawSurf_t *a, const srfTriangles_t *geo, const viewEntity_t *space, const idMaterial *material ) {
+	if ( a->geo != geo ) return a->geo < geo;
+	if ( a->space != space ) return a->space < space;
+	return a->material < material;
+}
+
+static int RB_RiscosMLDepthFind( const srfTriangles_t *geo, const viewEntity_t *space, const idMaterial *material ) {
+	int lo = 0, hi = riscosMLDepthCand.Num();
+	while ( lo < hi ) {
+		const int mid = ( lo + hi ) >> 1;
+		if ( RB_RiscosMLDepthLess( riscosMLDepthCand[mid], geo, space, material ) ) lo = mid + 1; else hi = mid;
+	}
+	if ( lo < riscosMLDepthCand.Num() ) {
+		const drawSurf_t *c = riscosMLDepthCand[lo];
+		if ( c->geo == geo && c->space == space && c->material == material ) {
+			return lo;
+		}
+	}
+	return -1;
+}
+
+// RB_STD_DrawView, before the depth pass: the surfaces it should still draw
+int RB_RiscosMLDepthBegin( drawSurf_t **drawSurfs, int numDrawSurfs, drawSurf_t ***out ) {
+	riscosMLDepthActive = false;
+	riscosMLDepthFilled = false;
+	riscosMLDepthCand.SetNum( 0, false );
+	riscosMLDepthState.SetNum( 0, false );
+	riscosMLDeferredTranslucent.SetNum( 0, false );
+	riscosMLDeferredClassic.SetNum( 0, false );
+	*out = drawSurfs;
+	if ( !r_riscosMLDepth.GetBool() || backEnd.viewDef->viewEntitys == NULL || r_shadows.GetBool() || RB_RiscosMLActive() < 2 ) {
+		return numDrawSurfs;
+	}
+	riscosMLDepthOthers.SetNum( 0, false );
+	for ( int i = 0; i < numDrawSurfs; i++ ) {
+		if ( RB_RiscosMLDepthCandidate( drawSurfs[i] ) ) {
+			riscosMLDepthCand.Append( drawSurfs[i] );
+		} else {
+			riscosMLDepthOthers.Append( drawSurfs[i] );
+		}
+	}
+	if ( riscosMLDepthCand.Num() == 0 ) {
+		return numDrawSurfs;
+	}
+	std::sort( riscosMLDepthCand.Ptr(), riscosMLDepthCand.Ptr() + riscosMLDepthCand.Num(), []( const drawSurf_t *a, const drawSurf_t *b ) {
+		return RB_RiscosMLDepthLess( a, b->geo, b->space, b->material );
+	} );
+	riscosMLDepthState.SetNum( riscosMLDepthCand.Num(), false );
+	memset( riscosMLDepthState.Ptr(), 0, riscosMLDepthState.Num() );
+	riscosMLDepthActive = true;
+	*out = riscosMLDepthOthers.Ptr();
+	return riscosMLDepthOthers.Num();
+}
+
+// depth-pass the candidates no ML draw will fill (state 0), in the view's sort order
+static void RB_RiscosMLDepthFillWaiting( void ) {
+	static idList<drawSurf_t *> waiting;
+	waiting.SetNum( 0, false );
+	for ( int i = 0; i < riscosMLDepthCand.Num(); i++ ) {
+		if ( riscosMLDepthState[i] == 0 ) {
+			riscosMLDepthState[i] = 2;
+			waiting.Append( riscosMLDepthCand[i] );
+		}
+	}
+	riscosMLDepthFilled = true;
+	if ( waiting.Num() > 0 ) {
+		std::sort( waiting.Ptr(), waiting.Ptr() + waiting.Num(), []( const drawSurf_t *a, const drawSurf_t *b ) { return a->sort < b->sort; } );
+		RB_STD_FillDepthBuffer( waiting.Ptr(), waiting.Num() );
+	}
+}
+
+// after the light loop (and as a safety net after the interaction pass)
+void RB_RiscosMLDepthFinish( void ) {
+	if ( !riscosMLDepthActive ) {
+		return;
+	}
+	if ( !riscosMLDepthFilled ) {
+		RB_RiscosMLDepthFillWaiting();
+	}
+	riscosMLDepthActive = false;
+	for ( int i = 0; i < riscosMLDeferredClassic.Num(); i++ ) {
+		const riscosMLDeferred_t &d = riscosMLDeferredClassic[i];
+		backEnd.vLight = const_cast<viewLight_t *>( d.vLight );
+		glStencilFunc( GL_ALWAYS, 128, 255 );
+		backEnd.depthFunc = GLS_DEPTHFUNC_EQUAL;
+		if ( d.single ) {
+			drawSurf_t single = *d.surf;
+			single.nextOnLight = NULL;
+			RB_DrawMaterialInteractions( &single );
+		} else {
+			RB_DrawMaterialInteractions( d.surf );
+		}
+	}
+	riscosMLDeferredClassic.SetNum( 0, false );
+	for ( int i = 0; i < riscosMLDeferredTranslucent.Num(); i++ ) {
+		const viewLight_t *vLight = riscosMLDeferredTranslucent[i];
+		backEnd.vLight = const_cast<viewLight_t *>( vLight );
+		glStencilFunc( GL_ALWAYS, 128, 255 );
+		backEnd.depthFunc = GLS_DEPTHFUNC_LESS;
+		RB_DrawMaterialInteractions( vLight->translucentInteractions );
+		backEnd.depthFunc = GLS_DEPTHFUNC_EQUAL;
+	}
+	riscosMLDeferredTranslucent.SetNum( 0, false );
+}
+
 static void RB_RiscosMLCollect( const drawInteraction_t *din ) {
 	riscosMLEntry_t e;
 	e.din = *din;
@@ -13742,6 +13864,11 @@ static void RB_RiscosMLInteractions( const drawSurf_t *list ) {
 			: RB_DrawSurfChainNeedsCelBanding( list ) ? 3 : -1;
 		if ( why >= 0 ) {
 			for ( const drawSurf_t *s2 = list; s2; s2 = s2->nextOnLight ) riscosMLWhy[why]++;
+			if ( riscosMLDepthActive ) {
+				riscosMLDeferred_t d = { vLight, list, false };
+				riscosMLDeferredClassic.Append( d );
+				return;
+			}
 			RB_DrawMaterialInteractions( list );
 			return;
 		}
@@ -13753,6 +13880,11 @@ static void RB_RiscosMLInteractions( const drawSurf_t *list ) {
 			: RB_FlatDiffuseSweepActive( surf ) ? 7 : RB_SurfaceUsesGPUPosedGeometry( surf ) ? 8 : -1;
 		if ( why2 >= 0 ) {
 			riscosMLWhy[why2]++;
+			if ( riscosMLDepthActive ) {
+				riscosMLDeferred_t d = { vLight, surf, true };
+				riscosMLDeferredClassic.Append( d );
+				continue;
+			}
 			drawSurf_t single = *surf;
 			single.nextOnLight = NULL;
 			RB_DrawMaterialInteractions( &single );
@@ -13845,6 +13977,34 @@ static void RB_RiscosMLFlush( int maxLights ) {
 		runStart = runEnd;
 	}
 
+	// r_riscosMLDepth: which candidate each group draws; candidates no group fills get the depth pass now
+	static idList<int> startCand;
+	static idList<char> startReplaced;
+	startCand.SetNum( count, false );
+	startReplaced.SetNum( count, false );
+	if ( riscosMLDepthActive ) {
+		for ( int start = 0; start < count; ) {
+			const riscosMLEntry_t &first = riscosML[order[start]];
+			int n = 1;
+			if ( first.ambientTri != NULL ) {
+				while ( n < maxLights && start + n < count && RB_RiscosMLSameReceiver( first, riscosML[order[start + n]] ) ) {
+					n++;
+				}
+			}
+			int c = -1;
+			if ( first.ambientTri != NULL && !first.polygonOffset ) {
+				c = RB_RiscosMLDepthFind( first.ambientTri, first.din.surf->space, first.din.surf->material );
+				if ( c >= 0 && riscosMLDepthState[c] == 0 ) {
+					riscosMLDepthState[c] = 1;
+				}
+			}
+			startCand[start] = c;
+			startReplaced[start] = 0;
+			start += n;
+		}
+		RB_RiscosMLDepthFillWaiting();
+	}
+
 	GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | backEnd.depthFunc );
 	glStencilFunc( GL_ALWAYS, 128, 255 );
 	glDisable( GL_VERTEX_PROGRAM_ARB );
@@ -13882,12 +14042,27 @@ static void RB_RiscosMLFlush( int maxLights ) {
 	}
 	int currentProgram = -1;
 	const drawSurf_t *verticesFor = NULL;
+	for ( int pass = riscosMLDepthActive ? 0 : 1; pass < 2; pass++ ) {
+	// pass 0 (r_riscosMLDepth): each candidate's first draw, replacing colour and filling depth
+	GL_State( pass == 0 ? ( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS ) : ( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | backEnd.depthFunc ) );
 	for ( int groupN = 1; groupN <= RISCOS_ML_MAX; groupN++ )
 	for ( int groupIndex = 0; groupIndex < groupStart[groupN].Num(); groupIndex++ ) {
 		const int start = groupStart[groupN][groupIndex];
 		const int n = groupN;
 		const riscosMLEntry_t &first = riscosML[order[start]];
-		const bool whole = n > 1;
+		const drawSurf_t *replaceSurf = NULL;
+		if ( pass == 0 ) {
+			const int c = startCand[start];
+			if ( c < 0 || riscosMLDepthState[c] != 1 ) {
+				continue;
+			}
+			riscosMLDepthState[c] = 3;
+			startReplaced[start] = 1;
+			replaceSurf = riscosMLDepthCand[c];
+		} else if ( riscosMLDepthActive && startReplaced[start] ) {
+			continue;
+		}
+		const bool whole = n > 1 || replaceSurf != NULL;
 		const drawSurf_t *surf = first.din.surf;
 		const viewEntity_t *space = surf->space;
 
@@ -13903,8 +14078,8 @@ static void RB_RiscosMLFlush( int maxLights ) {
 			glLoadMatrixf( space->modelViewMatrix );
 		}
 		if ( r_useScissor.GetBool() ) {
-			idScreenRect rect = surf->scissorRect;
-			for ( int k = 1; k < n; k++ ) {
+			idScreenRect rect = replaceSurf != NULL ? replaceSurf->scissorRect : surf->scissorRect;
+			for ( int k = 1; k < n && replaceSurf == NULL; k++ ) {
 				rect.Union( riscosML[order[start + k]].din.surf->scissorRect );
 			}
 			if ( !backEnd.currentScissor.Equals( rect ) ) {
@@ -13978,6 +14153,7 @@ static void RB_RiscosMLFlush( int maxLights ) {
 		if ( space->weaponDepthHack || space->modelDepthHack != 0.0f ) {
 			RB_LeaveDepthHack();
 		}
+	}
 	}
 
 	if ( r_riscosLightStats.GetInteger() > 0 && backEnd.frameCount % r_riscosLightStats.GetInteger() == 0 ) {
@@ -18252,6 +18428,14 @@ void RB_ARB2_DrawInteractions( void ) {
 		// to the same stencil test as opaque interactions when a stencil shadow exists.
 		glStencilFunc( shadowTranslucentInteractions ? GL_GEQUAL : GL_ALWAYS, 128, 255 );
 
+#if defined( __riscos__ )
+		if ( riscosMLDepthActive ) {
+			if ( vLight->translucentInteractions != NULL ) {
+				riscosMLDeferredTranslucent.Append( vLight );
+			}
+			continue;
+		}
+#endif
 		backEnd.depthFunc = GLS_DEPTHFUNC_LESS;
 		RB_DrawMaterialInteractions( vLight->translucentInteractions );
 
@@ -18266,6 +18450,7 @@ void RB_ARB2_DrawInteractions( void ) {
 		backEnd.depthFunc = GLS_DEPTHFUNC_EQUAL;
 		RB_RiscosMLFlush( riscosMLMax );
 	}
+	RB_RiscosMLDepthFinish();
 	if ( riscosTime ) {
 		extern double riscosILoopUs, riscosIFlushUs, riscosICollectUs; extern int riscosIFrames;
 		const double now = idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond();

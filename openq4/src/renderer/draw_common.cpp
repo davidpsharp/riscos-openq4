@@ -18131,6 +18131,19 @@ static void RiscosBTFrame( int kind ) {
 static void RiscosBTFrame( int ) {}
 #endif
 
+#if defined( __riscos__ )
+// r_riscosMLDepth (draw_arb2.cpp): an opaque surface whose depth a multi-light draw can write instead
+bool RB_RiscosMLDepthCandidate( const drawSurf_t *surf ) {
+	const idMaterial *m = surf->material;
+	const srfTriangles_t *tri = surf->geo;
+	return m != NULL && tri != NULL && surf->space != NULL
+		&& m->IsDrawn() && m->Coverage() == MC_OPAQUE && m->GetSort() != SS_SUBVIEW && !m->TestMaterialFlag( MF_POLYGONOFFSET )
+		&& !RB_MaterialIsPortalSkyForSSAO( m ) && ( surf->dsFlags & DSF_BSE_EFFECT ) == 0
+		&& !surf->space->weaponDepthHack && surf->space->modelDepthHack == 0.0f
+		&& tri->numIndexes > 0 && tri->indexes != NULL && tri->ambientCache != NULL && tri->primBatchMesh == NULL;
+}
+#endif
+
 void	RB_STD_DrawView( void ) {
 	RISCOS_BT_BEGIN
 	drawSurf_t	 **drawSurfs;
@@ -18264,7 +18277,16 @@ void	RB_STD_DrawView( void ) {
 		R_ModernGLExecutor_RecordLegacyPassSkipped( RENDER_PASS_DEPTH );
 	} else {
 	RISCOS_BT( 1 );
+#if defined( __riscos__ )
+		{
+			extern int RB_RiscosMLDepthBegin( drawSurf_t **drawSurfs, int numDrawSurfs, drawSurf_t ***out );
+			drawSurf_t **depthSurfs = drawSurfs;
+			const int numDepthSurfs = RB_RiscosMLDepthBegin( drawSurfs, numDrawSurfs, &depthSurfs );
+			RB_STD_FillDepthBuffer( depthSurfs, numDepthSurfs );
+		}
+#else
 		RB_STD_FillDepthBuffer( drawSurfs, numDrawSurfs );
+#endif
 	}
 	RB_PrepareSSAOIndirectField();
 	RB_PrepareLightGridDepthTexture();
@@ -18285,6 +18307,12 @@ void	RB_STD_DrawView( void ) {
 	RISCOS_BT( 2 );
 		RB_ARB2_DrawInteractions();
 	}
+#if defined( __riscos__ )
+	{
+		extern void RB_RiscosMLDepthFinish( void );
+		RB_RiscosMLDepthFinish();	// a no-op unless the interaction pass didn't run its flush
+	}
+#endif
 
 	// one-shot once a view has actually lit something, so a reporter log says
 	// how many surfaces took the Apple GL 2.1 GLSL corridor instead of only

@@ -2363,6 +2363,15 @@ void idInteraction::AddActiveInteraction( void ) {
 
 	// actually create the interaction if needed, building light and shadow surfaces as needed
 	if ( IsDeferred() ) {
+#if defined( __riscos__ )
+		extern idCVar r_riscosFrontEndStats; extern double riscosAMS[7];
+		if ( r_riscosFrontEndStats.GetInteger() > 0 ) {
+			const double t0 = idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond();
+			CreateInteraction( model );
+			riscosAMS[3] += idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() - t0;
+			riscosAMS[4] += 1.0;
+		} else
+#endif
 		CreateInteraction( model );
 	}
 
