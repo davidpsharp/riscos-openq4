@@ -12587,7 +12587,58 @@ RB_STD_T_RenderShaderPasses
 This is also called for the generated 2D rendering
 ==================
 */
+#if defined( __riscos__ )
+// RISC OS port (diagnostic): r_riscosShaderStats N: every N frames, the materials with the most
+// material-pass draws (surfaces, draws a frame)
+idCVar r_riscosShaderStats( "r_riscosShaderStats", "0", CVAR_RENDERER | CVAR_INTEGER, "RISC OS (diagnostic): every N frames, list the materials with the most material-pass draws" );
+struct riscosShaderStat_t { const idMaterial *m; int surfs, draws; double us; };
+static riscosShaderStat_t riscosShaderStat[512];
+static int riscosShaderStatNum, riscosShaderStatFrames, riscosShaderStatLastFrame = -1;
+static void RB_RiscosShaderStat( const idMaterial *m, int draws, double us ) {
+	if ( backEnd.frameCount != riscosShaderStatLastFrame ) {
+		riscosShaderStatLastFrame = backEnd.frameCount;
+		if ( ++riscosShaderStatFrames > r_riscosShaderStats.GetInteger() ) {
+			const float f = riscosShaderStatFrames - 1;
+			int total = 0;
+			for ( int i = 0; i < riscosShaderStatNum; i++ ) total += riscosShaderStat[i].draws;
+			common->Printf( "SHADERPASS %.1f draws/frame over %d materials; top:\n", total / f, riscosShaderStatNum );
+			for ( int k = 0; k < 20; k++ ) {
+				int best = -1;
+				for ( int i = 0; i < riscosShaderStatNum; i++ ) if ( riscosShaderStat[i].us >= 0.0 && ( best < 0 || riscosShaderStat[i].us > riscosShaderStat[best].us ) ) best = i;
+				if ( best < 0 ) break;
+				common->Printf( "  %8.0f us %5.1f draws %5.1f surfs  sort %5.1f stages %d  %s\n", riscosShaderStat[best].us / f, riscosShaderStat[best].draws / f, riscosShaderStat[best].surfs / f,
+					riscosShaderStat[best].m->GetSort(), riscosShaderStat[best].m->GetNumStages(), riscosShaderStat[best].m->GetName() );
+				riscosShaderStat[best].us = -1.0;
+			}
+			riscosShaderStatNum = 0;
+			riscosShaderStatFrames = 1;
+		}
+	}
+	int i = 0;
+	for ( ; i < riscosShaderStatNum && riscosShaderStat[i].m != m; i++ ) {}
+	if ( i == riscosShaderStatNum ) {
+		if ( riscosShaderStatNum >= 512 ) return;
+		riscosShaderStat[i].m = m; riscosShaderStat[i].surfs = 0; riscosShaderStat[i].draws = 0; riscosShaderStat[i].us = 0.0; riscosShaderStatNum++;
+	}
+	riscosShaderStat[i].surfs++;
+	riscosShaderStat[i].draws += draws;
+	riscosShaderStat[i].us += us;
+}
+static void RB_STD_T_RenderShaderPasses_Inner( const drawSurf_t *surf );
 void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
+	if ( r_riscosShaderStats.GetInteger() <= 0 || surf == NULL || surf->material == NULL ) {
+		RB_STD_T_RenderShaderPasses_Inner( surf );
+		return;
+	}
+	const int before = backEnd.pc.c_drawElements;
+	const double t0 = idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond();
+	RB_STD_T_RenderShaderPasses_Inner( surf );
+	RB_RiscosShaderStat( surf->material, backEnd.pc.c_drawElements - before, idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() - t0 );
+}
+static void RB_STD_T_RenderShaderPasses_Inner( const drawSurf_t *surf ) {
+#else
+void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
+#endif
 	int			stage;
 	const idMaterial	*shader;
 	const shaderStage_t *pStage;
@@ -12731,6 +12782,11 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 				backEnd.viewDef->viewport.y2 - backEnd.viewDef->viewport.y1 + 1 );
 		}
 		if ( !backEnd.currentDepthCopied && RB_AutomaticCurrentRenderCaptureAllowed() && RB_StageUsesCurrentDepth( pStage ) ) {
+#if defined( __riscos__ )
+			if ( r_riscosShaderStats.GetInteger() > 0 && backEnd.frameCount % r_riscosShaderStats.GetInteger() == 0 ) {
+				common->Printf( "DEPTHCOPY for %s (sort %.1f, coverage %d)\n", shader->GetName(), shader->GetSort(), (int)shader->Coverage() );
+			}
+#endif
 			RB_CaptureCurrentDepthImage(
 				backEnd.viewDef->viewport.x2 - backEnd.viewDef->viewport.x1 + 1,
 				backEnd.viewDef->viewport.y2 - backEnd.viewDef->viewport.y1 + 1 );

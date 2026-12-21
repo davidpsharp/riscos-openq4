@@ -98,6 +98,9 @@ public:
 	lightGridPackedImageRef_t packedIrradianceImage;
 	lightGridPackedImageRef_t packedVisibilityImage;
 	lightGridPackedImageRef_t packedProbeImage;
+#if defined( __riscos__ )
+	bool					riscosPackFailed;	// a packed atlas failed to read: don't retry every frame
+#endif
 	int						imageSingleProbeSize;
 	int						imageBorderSize;
 	float					visibilityMaxDistance;

@@ -12543,7 +12543,18 @@ idPlayer::Think
 Called every tic for each player
 ==============
 */
+#if defined( __riscos__ )
+// RISC OS port (diagnostic): g_riscosPlayerStats N: every N thinks, the player's Think by phase (us)
+idCVar g_riscosPlayerStats( "g_riscosPlayerStats", "0", CVAR_GAME | CVAR_INTEGER, "RISC OS (diagnostic): every N thinks, time the player's Think phases" );
+static double riscosPT[16]; static int riscosPTCalls;
+static const char *riscosPTNames[] = { "Move", "UpdateFocus", "UpdateState", "UpdateConditions", "UpdateAnimState", "UpdateWeapon", "UpdateHud", "UpdateAnimation", "Present", "TouchTriggers", "RunPhysics", "CalculateRenderView", "UpdateModel", "LinkCombat" };
+static double RiscosPTNow( void ) { return idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); }
+#define RPT( k, call ) if ( g_riscosPlayerStats.GetInteger() > 0 ) { const double riscosT0 = RiscosPTNow(); call riscosPT[k] += RiscosPTNow() - riscosT0; } else { call }
+#endif
 void idPlayer::Think( void ) {
+#if defined( __riscos__ )
+	const double riscosPT0 = g_riscosPlayerStats.GetInteger() > 0 ? RiscosPTNow() : 0.0;
+#endif
 	renderEntity_t *headRenderEnt;
 
 	if ( talkingNPC ) {
@@ -12575,7 +12586,7 @@ void idPlayer::Think( void ) {
 		CalculateFirstPersonView();
 
 		// this may use firstPersonView, or a thirdPerson / camera view
-		CalculateRenderView();
+		RPT( 11, CalculateRenderView(); )
 
 		FreeModelDef();
 		
@@ -12711,24 +12722,24 @@ void idPlayer::Think( void ) {
 		CalculateFirstPersonView();
 
 		// this may use firstPersonView, or a thirdPeoson / camera view
-		CalculateRenderView();
+		RPT( 11, CalculateRenderView(); )
 
 		thinkFlags |= TH_PHYSICS;
-		RunPhysics();
+		RPT( 10, RunPhysics(); )
 
 		if ( health > 0 ) {
-			TouchTriggers();
+			RPT( 9, TouchTriggers(); )
 		}
 
 		UpdateLocation();
 		
 		if ( !fl.hidden ) {
-			UpdateAnimation();
+			RPT( 7, UpdateAnimation(); )
 			UpdateMultiplayerVisibilityEffects( NULL );
-			Present();
-			LinkCombat();
+			RPT( 8, Present(); )
+			RPT( 13, LinkCombat(); )
 		} else {
-			UpdateModel();
+			RPT( 12, UpdateModel(); )
 		}
 
 		// I don't want to have to add this but if you are in a locked vehicle and you fail your objective, you won't be 
@@ -12799,14 +12810,14 @@ void idPlayer::Think( void ) {
 	// openQ4: Classic ruleset grappling hook; fixing it before Move lets this frame pull
 	UpdateClassicHook();
 
-	Move();
+	RPT( 0, Move(); )
 	if ( gameLocal.isMultiplayer ) {
 		ReportVRRoomScaleWalk();
 	}
 
 	if ( !g_stopTime.GetBool() ) {
  		if ( !noclip && !spectating && ( health > 0 ) && !IsHidden() ) {
- 			TouchTriggers();
+ 			RPT( 9, TouchTriggers(); )
  		} else if ( spectating && !noclip ) {
 			TouchTriggers( &idTrigger_Multi::GetClassType() );
 		}
@@ -12824,17 +12835,17 @@ void idPlayer::Think( void ) {
 		}
 
  		// update GUIs, Items, and character interactions
-		UpdateFocus();
+		RPT( 1, UpdateFocus(); )
  		
  		UpdateLocation();
 
 	 	// update player script
- 		UpdateState(); 
+ 		RPT( 2, UpdateState(); )
 
 		// service animations
 		if ( !spectating && !af.IsActive() ) {
-    		UpdateConditions();
-			UpdateAnimState();
+    		RPT( 3, UpdateConditions(); )
+			RPT( 4, UpdateAnimState(); )
 			CheckBlink();
 		}
 
@@ -12851,12 +12862,12 @@ void idPlayer::Think( void ) {
 	CalculateFirstPersonView();
 
 	// this may use firstPersonView, or a thirdPeroson / camera view
-	CalculateRenderView();
+	RPT( 11, CalculateRenderView(); )
 
 	if ( spectating ) {
 		UpdateSpectating();
 	} else if ( health > 0 && !gameLocal.inCinematic ) {
-		UpdateWeapon();
+		RPT( 5, UpdateWeapon(); )
 	}
 
 // openQ4 BEGIN
@@ -12865,7 +12876,7 @@ void idPlayer::Think( void ) {
 
 	UpdateAir();
 
-	UpdateHud();
+	RPT( 6, UpdateHud(); )
 
 	UpdatePowerUps();
 
@@ -12926,12 +12937,12 @@ void idPlayer::Think( void ) {
 		if ( !gameLocal.isMultiplayer ) {
 			UpdateUnarmedBody();
 		}
-		UpdateAnimation();
+		RPT( 7, UpdateAnimation(); )
 		UpdateMultiplayerVisibilityEffects( headRenderEnt );
 
-		Present();
+		RPT( 8, Present(); )
 
-		LinkCombat();
+		RPT( 13, LinkCombat(); )
 	}
 
  	if ( !( thinkFlags & TH_THINK ) ) {
@@ -12960,6 +12971,20 @@ void idPlayer::Think( void ) {
 	if ( gameLocal.isMultiplayer && !gameLocal.isClient ) {
 		FlushHitFeedback();
 	}
+#if defined( __riscos__ )
+	if ( g_riscosPlayerStats.GetInteger() > 0 ) {
+		riscosPT[15] += RiscosPTNow() - riscosPT0;
+		if ( ++riscosPTCalls >= g_riscosPlayerStats.GetInteger() ) {
+			idStr line = va( "PLAYERTHINK us/think: all %.0f", riscosPT[15] / riscosPTCalls );
+			for ( int k = 0; k < 14; k++ ) {
+				if ( riscosPT[k] > 0.0 ) line += va( " %s %.0f", riscosPTNames[k], riscosPT[k] / riscosPTCalls );
+			}
+			gameLocal.Printf( "%s\n", line.c_str() );
+			memset( riscosPT, 0, sizeof( riscosPT ) );
+			riscosPTCalls = 0;
+		}
+	}
+#endif
 }
 
 /*

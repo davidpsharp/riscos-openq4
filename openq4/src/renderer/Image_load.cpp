@@ -2256,6 +2256,16 @@ CopyDepthbuffer
 */
 bool idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight,
 		int cubeFace ) {
+#if defined( __riscos__ )
+	{
+		// RISC OS port (diagnostic): who copies the depth buffer, with r_riscosShaderStats set
+		extern idCVar r_riscosShaderStats;
+		static int riscosDepthCopies;
+		if ( r_riscosShaderStats.GetInteger() > 0 && ++riscosDepthCopies % 50 == 0 ) {
+			common->Printf( "DEPTHCOPYFROM %p %s\n", __builtin_return_address( 0 ), GetName() );
+		}
+	}
+#endif
 #ifdef __riscos__
 	// RISC OS port: openQ4$GLStats 2 logs which image each framebuffer copy fills, and from where.
 	riscos_gl_stats_copy( "depth", imgName.c_str(), x, y, imageWidth, imageHeight, __builtin_return_address( 0 ) );

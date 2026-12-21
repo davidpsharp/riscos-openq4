@@ -2773,6 +2773,14 @@ bool idRenderWorldLocal::EnsureLightGridAreaImages( int areaIndex ) {
 	const int start = Sys_Milliseconds();
 	bool materializedPackedImage = false;
 
+#if defined( __riscos__ )
+	// RISC OS port: q4dm1's pack failed to read for every area, and each frame tried again for each
+	// visible area (~480 failed reads and warnings a frame, deathmatch 20 -> 2-3 fps). Once an
+	// area's pack read fails it goes without its light grid, as it already did, without retrying.
+	if ( lightGrid.riscosPackFailed ) {
+		return false;
+	}
+#endif
 	if ( LightGrid_PackedImageRefIsValid( lightGrid.packedIrradianceImage ) ) {
 		const lightGridPackedImageLoadResult_t irradianceLoad =
 			LightGrid_LoadPackedImageRef( this, lightGrid.packedIrradianceImage, lightGrid.irradianceImage, TD_LIGHTGRID );
@@ -2783,6 +2791,13 @@ bool idRenderWorldLocal::EnsureLightGridAreaImages( int areaIndex ) {
 		materializedPackedImage = irradianceLoad == LIGHTGRID_PACKED_IMAGE_LOAD_MATERIALIZED ||
 			visibilityLoad == LIGHTGRID_PACKED_IMAGE_LOAD_MATERIALIZED ||
 			probeLoad == LIGHTGRID_PACKED_IMAGE_LOAD_MATERIALIZED;
+#if defined( __riscos__ )
+		if ( irradianceLoad == LIGHTGRID_PACKED_IMAGE_LOAD_FAILED
+			|| ( visibilityLoad == LIGHTGRID_PACKED_IMAGE_LOAD_FAILED && LightGrid_PackedImageRefIsValid( lightGrid.packedVisibilityImage ) )
+			|| ( probeLoad == LIGHTGRID_PACKED_IMAGE_LOAD_FAILED && LightGrid_PackedImageRefIsValid( lightGrid.packedProbeImage ) ) ) {
+			lightGrid.riscosPackFailed = true;
+		}
+#endif
 	} else {
 		if ( lightGrid.irradianceImage != NULL && !lightGrid.irradianceImage->IsLoaded() ) {
 			lightGrid.irradianceImage->ActuallyLoadImage( true );
@@ -2890,6 +2905,9 @@ static bool LightGrid_PackedImageRefIsValid( const lightGridPackedImageRef_t &re
 }
 
 void LightGrid::Clear() {
+#if defined( __riscos__ )
+	riscosPackFailed = false;
+#endif
 	lightGridOrigin.Zero();
 	lightGridSize = LIGHTGRID_DEFAULT_SIZE;
 	lightGridBounds[0] = 0;
