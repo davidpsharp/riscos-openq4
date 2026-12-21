@@ -49,6 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "RendererMetrics.h"
 
 #include "cg_explicit.h"
+#include <algorithm>
 #include <ctype.h>
 
 #if defined( __riscos__ )
@@ -13553,12 +13554,13 @@ static idList<riscosMLEntry_t> riscosML;
 static bool riscosMLCollecting;
 static int riscosMLDraws;
 static int riscosMLWhy[10];
+double riscosILoopUs, riscosIFlushUs, riscosICollectUs; int riscosIFrames;
+extern idCVar r_riscosBackendStats;
 static int riscosMLProgramGeneration = -1;
 static bool riscosMLProgramValid[RISCOS_ML_MAX + 1];
 struct riscosMLProgram_t {
 	GLhandleARB	object;
-	GLint		lightOrigin, viewOrigin, projS, projT, projQ, falloffS, diffuseColor, specularColor;
-	GLint		bumpS, bumpT, diffuseS, diffuseT, specularS, specularT, colorMA, wholeSurface;
+	GLint		params;
 };
 static riscosMLProgram_t riscosMLProgram[RISCOS_ML_MAX + 1];
 
@@ -13580,14 +13582,8 @@ static const char *RB_RiscosMLVertexSource( int n ) {
 		"attribute vec3 attr_Tangent0;\n"
 		"attribute vec3 attr_Tangent1;\n"
 		"attribute vec3 attr_Normal;\n"
-		"uniform vec4 u_lightOrigin[N];\n"
-		"uniform vec4 u_viewOrigin;\n"
-		"uniform vec4 u_projS[N];\n"
-		"uniform vec4 u_projT[N];\n"
-		"uniform vec4 u_projQ[N];\n"
-		"uniform vec4 u_falloffS[N];\n"
-		"uniform vec4 u_bumpS, u_bumpT, u_diffuseS, u_diffuseT, u_specularS, u_specularT;\n"
-		"uniform vec2 u_colorMA;\n"
+		// all of a draw's parameters in one array, one glUniform call (RB_RiscosMLFlush lays it out)
+		"uniform vec4 u_p[7 * N + 8];\n"
 		"varying vec4 v_texBD;\n"
 		"varying vec2 v_texS;\n"
 		"varying vec4 v_color;\n"
@@ -13597,17 +13593,17 @@ static const char *RB_RiscosMLVertexSource( int n ) {
 		"void main() {\n"
 		"	gl_Position = ftransform();\n"
 		"	vec4 tc = vec4( attr_TexCoord.xy, 0.0, 1.0 );\n"
-		"	v_texBD = vec4( dot( tc, u_bumpS ), dot( tc, u_bumpT ), dot( tc, u_diffuseS ), dot( tc, u_diffuseT ) );\n"
-		"	v_texS = vec2( dot( tc, u_specularS ), dot( tc, u_specularT ) );\n"
-		"	v_color = gl_Color * u_colorMA.x + u_colorMA.y;\n"
-		"	vec3 toView = u_viewOrigin.xyz - gl_Vertex.xyz;\n"
+		"	v_texBD = vec4( dot( tc, u_p[1] ), dot( tc, u_p[2] ), dot( tc, u_p[3] ), dot( tc, u_p[4] ) );\n"
+		"	v_texS = vec2( dot( tc, u_p[5] ), dot( tc, u_p[6] ) );\n"
+		"	v_color = gl_Color * u_p[7].x + u_p[7].y;\n"
+		"	vec3 toView = u_p[0].xyz - gl_Vertex.xyz;\n"
 		"	toView *= inversesqrt( dot( toView, toView ) );\n"
 		"	for ( int i = 0; i < N; i++ ) {\n"
-		"		vec3 L = u_lightOrigin[i].xyz - gl_Vertex.xyz;\n"
+		"		vec3 L = u_p[8 + 7 * i].xyz - gl_Vertex.xyz;\n"
 		"		v_L[i] = vec3( dot( attr_Tangent0, L ), dot( attr_Tangent1, L ), dot( attr_Normal, L ) );\n"
 		"		vec3 H = L * inversesqrt( dot( L, L ) ) + toView;\n"
 		"		v_H[i] = vec3( dot( attr_Tangent0, H ), dot( attr_Tangent1, H ), dot( attr_Normal, H ) );\n"
-		"		v_proj[i] = vec4( dot( gl_Vertex, u_projS[i] ), dot( gl_Vertex, u_projT[i] ), dot( gl_Vertex, u_projQ[i] ), dot( gl_Vertex, u_falloffS[i] ) );\n"
+		"		v_proj[i] = vec4( dot( gl_Vertex, u_p[9 + 7 * i] ), dot( gl_Vertex, u_p[10 + 7 * i] ), dot( gl_Vertex, u_p[11 + 7 * i] ), dot( gl_Vertex, u_p[12 + 7 * i] ) );\n"
 		"	}\n"
 		"}\n";
 	return src.c_str();
@@ -13620,9 +13616,7 @@ static const char *RB_RiscosMLFragmentSource( int n ) {
 		"uniform sampler2D u_bump, u_diffuse, u_specular;\n"
 		"uniform sampler2D u_falloff0, u_falloff1, u_falloff2, u_falloff3;\n"
 		"uniform sampler2D u_proj0, u_proj1, u_proj2, u_proj3;\n"
-		"uniform vec4 u_diffuseColor[N];\n"
-		"uniform vec4 u_specularColor[N];\n"
-		"uniform float u_wholeSurface;\n"
+		"uniform vec4 u_p[7 * N + 8];\n"
 		"varying vec4 v_texBD;\n"
 		"varying vec2 v_texS;\n"
 		"varying vec4 v_color;\n"
@@ -13633,14 +13627,14 @@ static const char *RB_RiscosMLFragmentSource( int n ) {
 		"	vec4 p = v_proj[i];\n"
 		// interaction.vfp: falloff TXP (s, 0.5, 0, 1), projection TXP (s, t, -, q)
 		"	vec3 light = dot( normalize( v_L[i] ), n ) * texture2D( fall, vec2( p.w, 0.5 ) ).rgb * texture2DProj( proj, p.xyz ).rgb;\n"
-		"	if ( u_wholeSurface > 0.5 ) {\n"
+		"	if ( u_p[7].z > 0.5 ) {\n"
 		// the light-culled triangles held only what faced the light inside its volume
 		"		vec2 st = p.xy / p.z;\n"
 		"		if ( p.z <= 0.0 || v_L[i].z <= 0.0 || st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0 || p.w < 0.0 || p.w > 1.0 ) return vec3( 0.0 );\n"
 		"	}\n"
 		"	vec3 h = normalize( v_H[i] );\n"
 		"	float s = clamp( dot( h, n ) * 4.0 - 3.0, 0.0, 1.0 );\n"
-		"	vec3 c = diffuse * u_diffuseColor[i].rgb + ( s * s ) * u_specularColor[i].rgb * specular;\n"
+		"	vec3 c = diffuse * u_p[13 + 7 * i].rgb + ( s * s ) * u_p[14 + 7 * i].rgb * specular;\n"
 		// each classic pass is clamped by the framebuffer before it adds
 		"	return clamp( light * c * v_color.rgb, 0.0, 1.0 );\n"
 		"}\n"
@@ -13712,22 +13706,7 @@ static bool RB_RiscosMLBuildProgram( int n ) {
 		}
 	}
 	glUseProgramObjectARB( 0 );
-	p.lightOrigin = glGetUniformLocationARB( p.object, "u_lightOrigin" );
-	p.viewOrigin = glGetUniformLocationARB( p.object, "u_viewOrigin" );
-	p.projS = glGetUniformLocationARB( p.object, "u_projS" );
-	p.projT = glGetUniformLocationARB( p.object, "u_projT" );
-	p.projQ = glGetUniformLocationARB( p.object, "u_projQ" );
-	p.falloffS = glGetUniformLocationARB( p.object, "u_falloffS" );
-	p.diffuseColor = glGetUniformLocationARB( p.object, "u_diffuseColor" );
-	p.specularColor = glGetUniformLocationARB( p.object, "u_specularColor" );
-	p.bumpS = glGetUniformLocationARB( p.object, "u_bumpS" );
-	p.bumpT = glGetUniformLocationARB( p.object, "u_bumpT" );
-	p.diffuseS = glGetUniformLocationARB( p.object, "u_diffuseS" );
-	p.diffuseT = glGetUniformLocationARB( p.object, "u_diffuseT" );
-	p.specularS = glGetUniformLocationARB( p.object, "u_specularS" );
-	p.specularT = glGetUniformLocationARB( p.object, "u_specularT" );
-	p.colorMA = glGetUniformLocationARB( p.object, "u_colorMA" );
-	p.wholeSurface = glGetUniformLocationARB( p.object, "u_wholeSurface" );
+	p.params = glGetUniformLocationARB( p.object, "u_p" );
 	common->Printf( "r_riscosMultiLight: %d-light interaction program ready\n", n );
 	return true;
 }
@@ -13782,7 +13761,11 @@ static void RB_RiscosMLInteractions( const drawSurf_t *list ) {
 		if ( !RB_GLSLPrepareInteractionVertexCache( surf, ac ) ) {
 			continue;
 		}
+		const double riscosC0 = r_riscosBackendStats.GetInteger() > 0 ? idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() : 0.0;
 		RB_CreateSingleDrawInteractions( surf, RB_RiscosMLCollect );
+		if ( r_riscosBackendStats.GetInteger() > 0 ) {
+			riscosICollectUs += idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() - riscosC0;
+		}
 	}
 }
 
@@ -13811,30 +13794,55 @@ static void RB_RiscosMLFlush( int maxLights ) {
 	if ( num == 0 ) {
 		return;
 	}
-	// group each receiver's interactions (they arrive light by light)
-	idList<int> order;
-	order.SetNum( num );
-	idList<bool> used;
-	used.SetNum( num );
+	// group each receiver's interactions (they arrive light by light): sort by receiver, then split
+	// each run of one receiver into groups that can share a draw (an O(n^2) scan of ~600 cost ~1 ms)
+	static idList<int> order;
+	static idList<int> sorted;
+	static idList<bool> used;
+	order.SetNum( num, false );
+	sorted.SetNum( num, false );
+	used.SetNum( num, false );
 	for ( int i = 0; i < num; i++ ) {
+		sorted[i] = i;
 		used[i] = false;
 	}
+	std::sort( sorted.Ptr(), sorted.Ptr() + num, []( int a, int b ) {
+		const riscosMLEntry_t &ea = riscosML[a], &eb = riscosML[b];
+		if ( ea.ambientTri != eb.ambientTri ) return ea.ambientTri < eb.ambientTri;
+		if ( ea.din.surf->space != eb.din.surf->space ) return ea.din.surf->space < eb.din.surf->space;
+		if ( ea.din.surf->material != eb.din.surf->material ) return ea.din.surf->material < eb.din.surf->material;
+		return a < b;
+	} );
 	int count = 0;
-	for ( int i = 0; i < num; i++ ) {
-		if ( used[i] ) {
-			continue;
-		}
-		used[i] = true;
-		order[count++] = i;
-		if ( riscosML[i].ambientTri == NULL ) {
-			continue;
-		}
-		for ( int j = i + 1; j < num; j++ ) {
-			if ( !used[j] && RB_RiscosMLSameReceiver( riscosML[i], riscosML[j] ) ) {
-				used[j] = true;
-				order[count++] = j;
+	for ( int runStart = 0; runStart < num; ) {
+		const riscosMLEntry_t &head = riscosML[sorted[runStart]];
+		int runEnd = runStart + 1;
+		if ( head.ambientTri != NULL ) {
+			while ( runEnd < num ) {
+				const riscosMLEntry_t &e = riscosML[sorted[runEnd]];
+				if ( e.ambientTri != head.ambientTri || e.din.surf->space != head.din.surf->space || e.din.surf->material != head.din.surf->material ) {
+					break;
+				}
+				runEnd++;
 			}
 		}
+		for ( int a = runStart; a < runEnd; a++ ) {
+			if ( used[a] ) {
+				continue;
+			}
+			used[a] = true;
+			order[count++] = sorted[a];
+			if ( riscosML[sorted[a]].ambientTri == NULL ) {
+				continue;
+			}
+			for ( int b = a + 1; b < runEnd; b++ ) {
+				if ( !used[b] && RB_RiscosMLSameReceiver( riscosML[sorted[a]], riscosML[sorted[b]] ) ) {
+					used[b] = true;
+					order[count++] = sorted[b];
+				}
+			}
+		}
+		runStart = runEnd;
 	}
 
 	GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | backEnd.depthFunc );
@@ -13855,8 +13863,12 @@ static void RB_RiscosMLFlush( int maxLights ) {
 	glEnableClientState( GL_COLOR_ARRAY );
 	backEnd.currentSpace = NULL;
 
-	int currentProgram = -1;
-	const drawSurf_t *verticesFor = NULL;
+	// the draws, each up to maxLights of one receiver's lights; drawn by light count, so the program
+	// changes at most maxLights times (a change of program on nearly every draw made Mesa revalidate)
+	static idList<int> groupStart[RISCOS_ML_MAX + 1];
+	for ( int k = 0; k <= RISCOS_ML_MAX; k++ ) {
+		groupStart[k].SetNum( 0, false );
+	}
 	for ( int start = 0; start < count; ) {
 		const riscosMLEntry_t &first = riscosML[order[start]];
 		int n = 1;
@@ -13865,6 +13877,16 @@ static void RB_RiscosMLFlush( int maxLights ) {
 				n++;
 			}
 		}
+		groupStart[n].Append( start );
+		start += n;
+	}
+	int currentProgram = -1;
+	const drawSurf_t *verticesFor = NULL;
+	for ( int groupN = 1; groupN <= RISCOS_ML_MAX; groupN++ )
+	for ( int groupIndex = 0; groupIndex < groupStart[groupN].Num(); groupIndex++ ) {
+		const int start = groupStart[groupN][groupIndex];
+		const int n = groupN;
+		const riscosMLEntry_t &first = riscosML[order[start]];
 		const bool whole = n > 1;
 		const drawSurf_t *surf = first.din.surf;
 		const viewEntity_t *space = surf->space;
@@ -13918,44 +13940,34 @@ static void RB_RiscosMLFlush( int maxLights ) {
 		}
 
 		if ( verticesFor != NULL ) {
-			float lightOrigin[RISCOS_ML_MAX][4], projS[RISCOS_ML_MAX][4], projT[RISCOS_ML_MAX][4], projQ[RISCOS_ML_MAX][4];
-			float falloffS[RISCOS_ML_MAX][4], diffuseColor[RISCOS_ML_MAX][4], specularColor[RISCOS_ML_MAX][4];
-			for ( int k = 0; k < n; k++ ) {
-				const drawInteraction_t &din = riscosML[order[start + k]].din;
-				memcpy( lightOrigin[k], din.localLightOrigin.ToFloatPtr(), 16 );
-				memcpy( projS[k], din.lightProjection[0].ToFloatPtr(), 16 );
-				memcpy( projT[k], din.lightProjection[1].ToFloatPtr(), 16 );
-				memcpy( projQ[k], din.lightProjection[2].ToFloatPtr(), 16 );
-				memcpy( falloffS[k], din.lightProjection[3].ToFloatPtr(), 16 );
-				memcpy( diffuseColor[k], din.diffuseColor.ToFloatPtr(), 16 );
-				for ( int c = 0; c < 4; c++ ) {
-					specularColor[k][c] = din.specularColor[c] * 2.0f;	// as RB_ARB2_DrawInteraction
-				}
-				RB_RiscosMLBindUnit( 3 + k, din.lightFalloffImage );
-				RB_RiscosMLBindUnit( 3 + RISCOS_ML_MAX + k, din.lightImage );
-			}
+			idVec4 params[7 * RISCOS_ML_MAX + 8];
 			const drawInteraction_t &din = first.din;
+			params[0] = din.localViewOrigin;
+			params[1] = din.bumpMatrix[0];
+			params[2] = din.bumpMatrix[1];
+			params[3] = din.diffuseMatrix[0];
+			params[4] = din.diffuseMatrix[1];
+			params[5] = din.specularMatrix[0];
+			params[6] = din.specularMatrix[1];
+			params[7].Set( din.vertexColor == SVC_MODULATE ? 1.0f : din.vertexColor == SVC_INVERSE_MODULATE ? -1.0f : 0.0f,
+				din.vertexColor == SVC_MODULATE ? 0.0f : 1.0f, whole ? 1.0f : 0.0f, 0.0f );
+			for ( int k = 0; k < n; k++ ) {
+				const drawInteraction_t &kdin = riscosML[order[start + k]].din;
+				idVec4 *l = &params[8 + 7 * k];
+				l[0] = kdin.localLightOrigin;
+				l[1] = kdin.lightProjection[0];
+				l[2] = kdin.lightProjection[1];
+				l[3] = kdin.lightProjection[2];
+				l[4] = kdin.lightProjection[3];
+				l[5] = kdin.diffuseColor;
+				l[6] = kdin.specularColor * 2.0f;	// as RB_ARB2_DrawInteraction
+				RB_RiscosMLBindUnit( 3 + k, kdin.lightFalloffImage );
+				RB_RiscosMLBindUnit( 3 + RISCOS_ML_MAX + k, kdin.lightImage );
+			}
 			RB_RiscosMLBindUnit( 0, din.bumpImage );
 			RB_RiscosMLBindUnit( 1, din.diffuseImage );
 			RB_RiscosMLBindUnit( 2, din.specularImage );
-			glUniform4fvARB( prog.lightOrigin, n, lightOrigin[0] );
-			glUniform4fvARB( prog.viewOrigin, 1, din.localViewOrigin.ToFloatPtr() );
-			glUniform4fvARB( prog.projS, n, projS[0] );
-			glUniform4fvARB( prog.projT, n, projT[0] );
-			glUniform4fvARB( prog.projQ, n, projQ[0] );
-			glUniform4fvARB( prog.falloffS, n, falloffS[0] );
-			glUniform4fvARB( prog.diffuseColor, n, diffuseColor[0] );
-			glUniform4fvARB( prog.specularColor, n, specularColor[0] );
-			glUniform4fvARB( prog.bumpS, 1, din.bumpMatrix[0].ToFloatPtr() );
-			glUniform4fvARB( prog.bumpT, 1, din.bumpMatrix[1].ToFloatPtr() );
-			glUniform4fvARB( prog.diffuseS, 1, din.diffuseMatrix[0].ToFloatPtr() );
-			glUniform4fvARB( prog.diffuseT, 1, din.diffuseMatrix[1].ToFloatPtr() );
-			glUniform4fvARB( prog.specularS, 1, din.specularMatrix[0].ToFloatPtr() );
-			glUniform4fvARB( prog.specularT, 1, din.specularMatrix[1].ToFloatPtr() );
-			const float colorMA[2] = { din.vertexColor == SVC_MODULATE ? 1.0f : din.vertexColor == SVC_INVERSE_MODULATE ? -1.0f : 0.0f,
-				din.vertexColor == SVC_MODULATE ? 0.0f : 1.0f };
-			glUniform2fvARB( prog.colorMA, 1, colorMA );
-			glUniform1fARB( prog.wholeSurface, whole ? 1.0f : 0.0f );
+			glUniform4fvARB( prog.params, 7 * n + 8, params[0].ToFloatPtr() );
 			RB_DrawElementsWithCounters( whole ? first.ambientTri : surf->geo );
 			riscosMLDraws++;
 		}
@@ -13966,7 +13978,6 @@ static void RB_RiscosMLFlush( int maxLights ) {
 		if ( space->weaponDepthHack || space->modelDepthHack != 0.0f ) {
 			RB_LeaveDepthHack();
 		}
-		start += n;
 	}
 
 	if ( r_riscosLightStats.GetInteger() > 0 && backEnd.frameCount % r_riscosLightStats.GetInteger() == 0 ) {
@@ -17966,6 +17977,9 @@ void RB_ARB2_DrawInteractions( void ) {
 	// for each light, perform adding and shadowing
 	//
 #if defined( __riscos__ )
+	extern idCVar r_riscosBackendStats;
+	const bool riscosTime = r_riscosBackendStats.GetInteger() > 0 && backEnd.viewDef->viewEntitys;
+	const double riscosLoopStart = riscosTime ? idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() : 0.0;
 	const int riscosMLMax = backEnd.viewDef->viewEntitys ? RB_RiscosMLActive() : 0;
 	riscosMLCollecting = riscosMLMax >= 2;
 	riscosML.SetNum( 0, false );
@@ -18178,7 +18192,13 @@ void RB_ARB2_DrawInteractions( void ) {
 		RB_ShadowMapLightReport( vLight, supportReason );
 
 		// clear the stencil buffer if needed
+#if defined( __riscos__ )
+		// RISC OS port: with r_shadows 0 the stencil pass draws nothing and nothing tests the
+		// stencil, but a light with shadow lists still cleared it (a scissored clear per light)
+		if ( ( vLight->globalShadows || vLight->localShadows ) && r_shadows.GetBool() ) {
+#else
 		if ( vLight->globalShadows || vLight->localShadows ) {
+#endif
 			backEnd.currentScissor = vLight->scissorRect;
 			if ( r_useScissor.GetBool() ) {
 				glScissor( backEnd.viewDef->viewport.x1 + backEnd.currentScissor.x1,
@@ -18194,7 +18214,12 @@ void RB_ARB2_DrawInteractions( void ) {
 			glStencilFunc( GL_ALWAYS, 128, 255 );
 		}
 
+#if defined( __riscos__ )
+		// RISC OS port: no shadow program to bind per light when no shadows are drawn
+		if ( r_shadows.GetBool() && r_useShadowVertexProgram.GetBool() && R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW, "stencil shadow vertex program", true ) ) {
+#else
 		if ( r_useShadowVertexProgram.GetBool() && R_BindARBProgram( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW, "stencil shadow vertex program", true ) ) {
+#endif
 			glEnable( GL_VERTEX_PROGRAM_ARB );
 			RB_StencilShadowPass( vLight->globalShadows );
 			RISCOS_ML_INTERACTIONS( vLight->localInteractions );
@@ -18235,10 +18260,22 @@ void RB_ARB2_DrawInteractions( void ) {
 	}
 
 #if defined( __riscos__ )
+	const double riscosFlushStart = riscosTime ? idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() : 0.0;
 	if ( riscosMLCollecting ) {
 		riscosMLCollecting = false;
 		backEnd.depthFunc = GLS_DEPTHFUNC_EQUAL;
 		RB_RiscosMLFlush( riscosMLMax );
+	}
+	if ( riscosTime ) {
+		extern double riscosILoopUs, riscosIFlushUs, riscosICollectUs; extern int riscosIFrames;
+		const double now = idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond();
+		riscosILoopUs += riscosFlushStart - riscosLoopStart;
+		riscosIFlushUs += now - riscosFlushStart;
+		if ( ++riscosIFrames >= r_riscosBackendStats.GetInteger() ) {
+			common->Printf( "INTERACTIONS us/view: light loop %.0f (collecting %.0f) flush %.0f\n", riscosILoopUs / riscosIFrames,
+				riscosICollectUs / riscosIFrames, riscosIFlushUs / riscosIFrames );
+			riscosILoopUs = riscosIFlushUs = riscosICollectUs = 0; riscosIFrames = 0;
+		}
 	}
 #endif
 	// disable stencil shadow test

@@ -18098,7 +18098,41 @@ bool RB_GLSLInteractionsOwnedByModernPath( void ) {
 		&& R_ModernGLExecutor_LegacyPassCanSkipForView( RENDER_PASS_ARB2_INTERACTION, backEnd.viewDef );
 }
 
+#if defined( __riscos__ )
+// RISC OS port (diagnostic): r_riscosBackendStats N: every N views, where RB_STD_DrawView's time goes
+idCVar r_riscosBackendStats( "r_riscosBackendStats", "0", CVAR_RENDERER | CVAR_INTEGER, "RISC OS (diagnostic): every N views, print RB_STD_DrawView's phases in us" );
+static double riscosBT[2][10]; static int riscosBTViews[2], riscosBTFrames, riscosBTLastFrame = -1;
+static double RiscosBTNow( void ) { return idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); }
+#define RISCOS_BT_BEGIN const int riscosBTKind = backEnd.viewDef->viewEntitys ? 0 : 1; double riscosBT0 = RiscosBTNow(), riscosBT1;
+#define RISCOS_BT( k ) riscosBT1 = RiscosBTNow(); riscosBT[riscosBTKind][k] += riscosBT1 - riscosBT0; riscosBT0 = riscosBT1;
+static void RiscosBTFrame( int kind ) {
+	riscosBTViews[kind]++;
+	if ( backEnd.frameCount != riscosBTLastFrame ) {
+		riscosBTLastFrame = backEnd.frameCount;
+		riscosBTFrames++;
+	}
+	const int n = r_riscosBackendStats.GetInteger();
+	if ( n <= 0 || riscosBTFrames < n ) {
+		return;
+	}
+	for ( int k = 0; k < 2; k++ ) {
+		const double *t = riscosBT[k];
+		const double f = riscosBTFrames;
+		common->Printf( "BACKEND %s us/frame (%.1f views): setup %.0f predepth %.0f depth %.0f interactions %.0f shader %.0f fog %.0f shader2 %.0f post %.0f\n",
+			k == 0 ? "3d" : "2d", riscosBTViews[k] / f, t[0] / f, t[1] / f, t[2] / f, t[3] / f, ( t[4] + t[5] ) / f, t[6] / f, t[7] / f, t[8] / f );
+	}
+	memset( riscosBT, 0, sizeof( riscosBT ) );
+	riscosBTViews[0] = riscosBTViews[1] = 0;
+	riscosBTFrames = 0;
+}
+#else
+#define RISCOS_BT_BEGIN const int riscosBTKind = 0;
+#define RISCOS_BT( k )
+static void RiscosBTFrame( int ) {}
+#endif
+
 void	RB_STD_DrawView( void ) {
+	RISCOS_BT_BEGIN
 	drawSurf_t	 **drawSurfs;
 	int			numDrawSurfs;
 
@@ -18215,6 +18249,7 @@ void	RB_STD_DrawView( void ) {
 	RB_DisplaySpecialEffects( backEnd.viewDef->viewEntitys, true );
 
 	// clear the z buffer, set the projection matrix, etc
+	RISCOS_BT( 0 );
 	RB_BeginDrawingView();
 	const idRenderTexture *viewDepthTarget = backEnd.renderTexture;
 	RB_CaptureSSAOWorldDepthImage( drawSurfs, numDrawSurfs );
@@ -18228,6 +18263,7 @@ void	RB_STD_DrawView( void ) {
 	if ( R_ModernGLExecutor_LegacyPassCanSkipForView( RENDER_PASS_DEPTH, backEnd.viewDef ) ) {
 		R_ModernGLExecutor_RecordLegacyPassSkipped( RENDER_PASS_DEPTH );
 	} else {
+	RISCOS_BT( 1 );
 		RB_STD_FillDepthBuffer( drawSurfs, numDrawSurfs );
 	}
 	RB_PrepareSSAOIndirectField();
@@ -18246,6 +18282,7 @@ void	RB_STD_DrawView( void ) {
 			R_ModernGLExecutor_RecordLegacyPassSkipped( RENDER_PASS_STENCIL_SHADOW );
 		}
 	} else {
+	RISCOS_BT( 2 );
 		RB_ARB2_DrawInteractions();
 	}
 
@@ -18315,6 +18352,7 @@ void	RB_STD_DrawView( void ) {
 		// Some pre-post materials legitimately populate _currentRender; if the
 		// full list is submitted here, SS_POST_PROCESS surfaces can consume that
 		// stale pre-light-grid copy before the indirect overlay has been added.
+	RISCOS_BT( 3 );
 		RB_STD_DrawShaderPasses( drawSurfs, processed, RB_DrawSurfIsPreFogMaterialPass );
 	}
 
@@ -18364,6 +18402,7 @@ void	RB_STD_DrawView( void ) {
 	} else if ( modernFogBlendOwned ) {
 		R_ModernGLExecutor_RecordLegacyPassSkipped( RENDER_PASS_FOG_BLEND );
 	} else {
+	RISCOS_BT( 5 );
 		RB_STD_FogAllLights();
 		backEnd.currentRenderCopied = false;
 		backEnd.currentDepthCopied = false;
@@ -18379,6 +18418,7 @@ void	RB_STD_DrawView( void ) {
 			RB_STD_DrawShaderPasses( drawSurfs, processed, RB_DrawSurfNeedsPostFogLegacyFeedback );
 		}
 	} else if ( processed > 0 ) {
+	RISCOS_BT( 6 );
 		RB_STD_DrawShaderPasses( drawSurfs, processed, RB_DrawSurfIsPostFogMaterialPass );
 	}
 
@@ -18386,6 +18426,7 @@ void	RB_STD_DrawView( void ) {
 	RB_CaptureSceneRenderTargetPreserveDepthImage();
 
 	// Apply SSAO before bloom and tonemapping so indirect shadowing modulates the lit scene.
+	RISCOS_BT( 7 );
 	RB_STD_SSAO();
 
 	// Depth of field before motion blur and bloom, as a camera would.
@@ -18461,4 +18502,6 @@ void	RB_STD_DrawView( void ) {
 // jmarshall - stupid OpenGL
 	GL_State(GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO);
 // jmarshall end
+	RISCOS_BT( 8 );
+	RiscosBTFrame( riscosBTKind );
 }
