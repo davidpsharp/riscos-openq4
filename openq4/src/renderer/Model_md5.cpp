@@ -1352,8 +1352,62 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 idMD5Mesh::CalcBounds
 ====================
 */
+#if defined( __riscos__ )
+// RISC OS port: openQ4's idAnimator::GetBounds asks for the posed mesh's exact bounds on every game
+// tic for every animated entity (and again for presentation poses each frame), and that skinned the
+// whole mesh each time. A skinned vertex is a weighted average of joint-transformed offsets, each
+// inside a sphere round its joint as big as the farthest offset weighted to that joint, so the boxes
+// of those spheres always contain the posed mesh: no clipping, and a joint loop instead of skinning.
+idCVar r_riscosJointBounds( "r_riscosJointBounds", "1", CVAR_RENDERER | CVAR_BOOL, "RISC OS: animated mesh bounds from joint spheres (a sure superset) instead of skinning the mesh" );
+double riscosCalcBoundsUs; int riscosCalcBoundsCalls;
+static double RiscosBoundsNow( void ) { return idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); }
+struct riscosBoundsTimer_t {
+	double start;
+	riscosBoundsTimer_t() : start( r_showDynamic.GetBool() ? RiscosBoundsNow() : 0.0 ) { if ( r_showDynamic.GetBool() ) riscosCalcBoundsCalls++; }
+	~riscosBoundsTimer_t() { if ( r_showDynamic.GetBool() ) riscosCalcBoundsUs += RiscosBoundsNow() - start; }
+};
+#endif
+
+#if defined( __riscos__ )
+const idList<float> &idMD5Mesh::RiscosJointRadius( void ) {
+	if ( riscosJointRadius.Num() == 0 && scaledWeights != NULL && weightIndex != NULL && numWeights > 0 ) {
+		int maxJoint = 0;
+		for ( int i = 0; i < numWeights; i++ ) {
+			maxJoint = Max( maxJoint, weightIndex[i * 2] / (int)sizeof( idJointMat ) );
+		}
+		riscosJointRadius.AssureSize( maxJoint + 1, -1.0f );
+		for ( int i = 0; i < numWeights; i++ ) {
+			const int j = weightIndex[i * 2] / (int)sizeof( idJointMat );
+			const float w = scaledWeights[i].w;
+			const float r = ( w > 1e-6f ) ? scaledWeights[i].ToVec3().Length() / w : 0.0f;
+			riscosJointRadius[j] = Max( riscosJointRadius[j], r );
+		}
+	}
+	return riscosJointRadius;
+}
+#endif
+
 idBounds idMD5Mesh::CalcBounds( const idJointMat *entJoints ) {
 	idBounds	bounds;
+#if defined( __riscos__ )
+	riscosBoundsTimer_t riscosTimer;
+	if ( r_riscosJointBounds.GetBool() && RiscosJointRadius().Num() > 0 ) {
+		bounds.Clear();
+		for ( int j = 0; j < riscosJointRadius.Num(); j++ ) {
+			const float r = riscosJointRadius[j];
+			if ( r < 0.0f ) {
+				continue;
+			}
+			const idVec3 t = entJoints[j].ToVec3();
+			const idVec3 e( r, r, r );
+			bounds.AddPoint( t - e );
+			bounds.AddPoint( t + e );
+		}
+		// for weights that don't quite sum to one
+		bounds.ExpandSelf( 1.0f );
+		return bounds;
+	}
+#endif
 	// Both scratch buffers are sized by the mesh's vertex count, the same count
 	// that overflowed the stack in ParseMesh. This runs per frame for animated
 	// models, so the small case stays on the stack.
@@ -1500,6 +1554,9 @@ void idRenderModelMD5::LoadModel() {
 	int			version;
 	int			i;
 	int			num;
+#if defined( __riscos__ )
+	riscosJointRadius.Clear();
+#endif
 	int			parentNum;
 	idToken		token;
 	idLexer		parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
@@ -1719,6 +1776,36 @@ bool idRenderModelMD5::BoundsFromJoints( const idJointMat *entJoints, idBounds &
 	}
 
 	outBounds.Clear();
+#if defined( __riscos__ )
+	// one loop over the skeleton for the whole model (idMD5Mesh::CalcBounds explains the spheres)
+	if ( r_riscosJointBounds.GetBool() ) {
+		if ( riscosJointRadius.Num() == 0 ) {
+			for ( int i = 0; i < meshes.Num(); ++i ) {
+				const idList<float> &r = const_cast<idMD5Mesh &>( meshes[i] ).RiscosJointRadius();
+				if ( r.Num() > riscosJointRadius.Num() ) {
+					riscosJointRadius.AssureSize( r.Num(), -1.0f );
+				}
+				for ( int j = 0; j < r.Num(); j++ ) {
+					riscosJointRadius[j] = Max( riscosJointRadius[j], r[j] );
+				}
+			}
+		}
+		if ( riscosJointRadius.Num() > 0 ) {
+			riscosBoundsTimer_t riscosTimer;
+			for ( int j = 0; j < riscosJointRadius.Num(); j++ ) {
+				const float r = riscosJointRadius[j];
+				if ( r < 0.0f ) {
+					continue;
+				}
+				const idVec3 t = entJoints[j].ToVec3();
+				outBounds.AddPoint( idVec3( t.x - r, t.y - r, t.z - r ) );
+				outBounds.AddPoint( idVec3( t.x + r, t.y + r, t.z + r ) );
+			}
+			outBounds.ExpandSelf( 1.0f );
+			return !outBounds.IsCleared();
+		}
+	}
+#endif
 	for ( int i = 0; i < meshes.Num(); ++i ) {
 		outBounds.AddBounds( const_cast<idMD5Mesh &>( meshes[i] ).CalcBounds( entJoints ) );
 	}
@@ -2092,6 +2179,9 @@ which can regenerate the data with LoadModel()
 void idRenderModelMD5::PurgeModel() {
 	purged = true;
 	joints.Clear();
+#if defined( __riscos__ )
+	riscosJointRadius.Clear();
+#endif
 	defaultPose.Clear();
 	skinSpaceToLocalMats.Clear();
 	meshes.Clear();

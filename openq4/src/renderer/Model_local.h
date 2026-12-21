@@ -243,6 +243,9 @@ public:
  	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints );
 	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf, bool calculateTangents = true, bool allowGpuSkinning = true );
 	idBounds					CalcBounds( const idJointMat *joints );
+#if defined( __riscos__ )
+	const idList<float> &		RiscosJointRadius( void );
+#endif
 	int							NearestJoint( int a, int b, int c ) const;
 	int							NumVerts( void ) const;
 	int							NumTris( void ) const;
@@ -266,6 +269,9 @@ private:
 	int						gpuSkinningNumJoints;
 	int						gpuSkinningJointBound;	// highest influencing joint + 1
 	gpuSkinningFallbackReason_t gpuSkinningFallback;
+#if defined( __riscos__ )
+	idList<float>				riscosJointRadius;	// RISC OS: per joint, the farthest weight offset (-1: none); see CalcBounds
+#endif
 
 	bool						UpdateLod( const struct renderEntity_s *ent, const struct viewEntity_s *viewEnt, const modelSurface_t *surf );
 	void						BuildGpuSkinningSidecar( int numJoints );
@@ -308,6 +314,9 @@ private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;
 	idList<idJointMat>			skinSpaceToLocalMats;
+#if defined( __riscos__ )
+	mutable idList<float>		riscosJointRadius;	// RISC OS: the meshes' joint radii merged (see idMD5Mesh::CalcBounds)
+#endif
 	idList<idMD5Mesh>			meshes;
 	const struct viewEntity_s *	viewEnt;
 

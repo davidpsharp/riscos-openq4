@@ -262,6 +262,13 @@ only be called when the back end thread is idle.
 =====================
 */
 static void R_PerformanceCounters( void ) {
+#if defined( __riscos__ )
+	if ( r_showDynamic.GetBool() ) {
+		extern double riscosCalcBoundsUs; extern int riscosCalcBoundsCalls;
+		common->Printf( "MD5BOUNDS calls:%i us:%.0f\n", riscosCalcBoundsCalls, riscosCalcBoundsUs );
+		riscosCalcBoundsUs = 0; riscosCalcBoundsCalls = 0;
+	}
+#endif
 	if ( r_showDynamic.GetBool() ) {
 		common->Printf( "callback:%i md5:%i dfrmVerts:%i dfrmTris:%i tangTris:%i guis:%i guisShared:%i decals:%i eyeSubviews:%i remoteSubviews:%i\n",
 			tr.pc.c_entityDefCallbacks,
