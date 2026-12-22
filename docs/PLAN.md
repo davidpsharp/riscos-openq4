@@ -595,3 +595,4 @@ com_speeds on RISC OS also prints ss (session->Frame), us (UpdateScreen) and gd 
   waitFrame loops (426 in the demo's 44 scripts, unscaled) run at half speed, input is sampled
   at 30 Hz, physics steps double, and 60 Hz machines can't play it over the network. Needs
   time-based weapon ticks and waitFrame first; at most an opt-in single-player Pi option.
+  Parked by David 2026-12-22: maybe another time.
