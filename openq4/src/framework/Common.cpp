@@ -841,6 +841,8 @@ int				time_frontend;			// renderSystem frontend time
 int				time_backend;			// renderSystem backend time
 #ifdef __riscos__
 static int		riscos_timeSession, riscos_timeUpdateScreen;	// com_speeds: session->Frame, UpdateScreen
+extern "C" unsigned int riscos_clock_calls( void );	// riscos/compat/riscos_runtime.c (diagnostic)
+extern "C" double riscos_clock_cost_us( void );
 #endif
 
 int				com_frameTime;			// simulation time for the current frame in milliseconds
@@ -7245,6 +7247,16 @@ void idCommonLocal::Frame( void ) {
 			// RISC OS port: also the session step (game tics, sound), the screen update (game draw,
 			// front and back end, swap) and the game's draw call, to find the time outside gfr/rf/bk.
 			Printf( "frame:%i all:%3i gfr:%3i rf:%3i bk:%3i ss:%3i us:%3i gd:%3i\n", com_frameNumber, com_frameMsec, time_gameFrame, time_frontend, time_backend, riscos_timeSession, riscos_timeUpdateScreen, time_gameDraw );
+			{
+				// RISC OS port (diagnostic): monotonic clock reads a frame, and one read's cost
+				static unsigned int riscosClockLast; static int riscosClockFrames;
+				if ( ++riscosClockFrames >= 300 ) {
+					const unsigned int calls = riscos_clock_calls();
+					Printf( "CLOCK reads/frame %.1f; one read %.2f us\n", ( calls - riscosClockLast ) / (double)riscosClockFrames, riscos_clock_cost_us() );
+					riscosClockLast = riscos_clock_calls();
+					riscosClockFrames = 0;
+				}
+			}
 			riscos_timeSession = 0;
 			riscos_timeUpdateScreen = 0;
 #else

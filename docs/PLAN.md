@@ -587,3 +587,11 @@ com_speeds on RISC OS also prints ss (session->Frame), us (UpdateScreen) and gd 
   loadGame needing the other one queued reloadGameModule behind the cfg's wait/quit and never
   loaded the map. STATS=1 (GLStats/V3DM stats) costs ~8 ms a frame in GPU-heavy views; frozen
   views (g_stopTime) can hold a level's fade-in (black); A/B cfgs must restore archived cvars.
+- Measured 2026-12-22 (test builds, not shipped). Clock reads: ~630 a frame in the big fight,
+  1.07 us each on a Pi 4 (0.68 ms, 1.6%) and 1.27 us on RoMac (0.77 ms, 2%): not worth more
+  than a 2-SWI read (com_speeds prints CLOCK). A 30 Hz game tick (USERCMD_HZ 30): fight 22.4 ->
+  25.9 fps, deathmatch 21.5 -> 22.7, levels +4-16%; but weapon intervals round up to 33 ms steps
+  (lightning gun -25%, hyperblaster -20%, nailgun -10% damage a second), level scripts' per-tick
+  waitFrame loops (426 in the demo's 44 scripts, unscaled) run at half speed, input is sampled
+  at 30 Hz, physics steps double, and 60 Hz machines can't play it over the network. Needs
+  time-based weapon ticks and waitFrame first; at most an opt-in single-player Pi option.

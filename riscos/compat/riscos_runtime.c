@@ -23,10 +23,28 @@ int __riscosify_control = __RISCOSIFY_NO_SUFFIX;
    riscos_compat.h sends C++'s clock_gettime calls here. */
 static unsigned int counterRate, counterPeriod;
 
+/* How many monotonic reads the program makes (com_speeds prints it per frame), and what one costs
+   (riscos_clock_cost_us times a run of them): each is three SWIs, dear under emulation. */
+static unsigned int riscosClockCalls;
+unsigned int riscos_clock_calls(void) { return riscosClockCalls; }
+
+int riscos_clock_gettime(clockid_t clk, struct timespec *ts);
+double riscos_clock_cost_us(void)
+{
+	struct timespec a, b, t;
+	int i;
+	riscos_clock_gettime(CLOCK_MONOTONIC, &a);
+	for (i = 0; i < 20000; i++)
+		riscos_clock_gettime(CLOCK_MONOTONIC, &t);
+	riscos_clock_gettime(CLOCK_MONOTONIC, &b);
+	return ((b.tv_sec - a.tv_sec) * 1e6 + (b.tv_nsec - a.tv_nsec) / 1e3) / 20000.0;
+}
+
 int riscos_clock_gettime(clockid_t clk, struct timespec *ts)
 {
 	unsigned int cs1, cs2, count;
 	unsigned long long us;
+	riscosClockCalls++;
 	if (clk != CLOCK_MONOTONIC)
 		return clock_gettime(clk, ts);
 	if (!counterRate) {
