@@ -562,3 +562,28 @@ com_speeds on RISC OS also prints ss (session->Frame), us (UpdateScreen) and gd 
   pass (possible with r_shadows 0) needs whole-surface draws and a combined shader: parked.
 - No gain (phased, within noise): s_useOcclusion 0, s_constantAmplitude 1, com_showFPS 0,
   s_maxEmitterChannels 24, ui_hudLayout 2. No hitches: no frame over 150 ms in the fights.
+
+### Overnight speed campaign, part 2 (socrates, 2026-12-21/22; 0.1.36-0.1.40)
+- Kept: 0.1.36 no shadow-caster interaction work with r_shadows 0, rigid bodies rocking in place
+  rest; 0.1.37/0.1.38 the portal-sky view frustum- and area-culls effects before BSE builds them
+  (convoy1 30 -> 37.5, putra 42 -> 55, storage1 40 -> 60); 0.1.39 deathmatch 2-3 -> ~20 fps (a
+  failed light-grid pack read retried every frame; the Pi cfg turns the light grid off: it copied
+  the depth buffer for every view); 0.1.40 the hidden stock multiplayer HUD under the Remastered
+  one refreshed every 8th state change / timed events every 2nd frame (deathmatch 18 -> 20).
+- Rejected (logged): 5 lights per multi-light draw (few receivers have more than 4), ambient
+  lights in the multi-light draw (r_riscosMLAmbient: their receivers have only that light),
+  image_anisotropy (no effect), r_riscosMLDepth (mixed), scissor, bse_scale, index buffers,
+  whole-surface light tris, the limiter spin.
+- Where a big fight's ~43 ms goes now (22-23 fps): game ~8.5 (60 Hz tics, ~2.8 a frame, ~3 ms
+  each: player think 0.7, weapon/move most of it), front end ~8 (models 5.9: skinned-vertex uploads
+  0.7, interaction rebuilds 1.7; effects 2.5), HUD ~4.5 (Remastered marine panel ~8000 vertices
+  rebuilt per frame, 1.3-2.6 ms), back end ~19-21 (~710 draws at ~18 us in Mesa). Deathmatch:
+  back end ~25 (interactions 10 ms for ~370 draws), HUD ~4.5 after 0.1.40.
+- Ideas not tried (bigger or David's call): the Classic HUD layout (~2 ms; changes the look);
+  caching the Remastered HUD's unchanged vector geometry between frames (ui/retained Runtime);
+  a 30 Hz game tick on the Pi (USERCMD_HZ is fixed at 60 and network play depends on it: halves
+  the game's ~8.5 ms but changes physics and timing).
+- Test harness: fight.sh starts the cfg's game module (+set si_gameType): a cfg's spawnServer or
+  loadGame needing the other one queued reloadGameModule behind the cfg's wait/quit and never
+  loaded the map. STATS=1 (GLStats/V3DM stats) costs ~8 ms a frame in GPU-heavy views; frozen
+  views (g_stopTime) can hold a level's fade-in (black); A/B cfgs must restore archived cvars.
