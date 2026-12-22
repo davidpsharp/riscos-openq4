@@ -1012,6 +1012,15 @@ bool idUserInterfaceLocal::DrawRemasteredHud(int drawTime) {
 	static idCVar* const profile=cvarSystem->Find("ui_hudProfile");
 	const bool profiling=profile && profile->GetInteger()>0;
 	const auto started=profiling ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+#if defined(__riscos__)
+	// RISC OS port: the unseen stock windows' timed events every Nth frame
+	// (ui_riscosStockTimeEvery); each run fires all that came due since, so
+	// nothing is lost, at most N-1 frames late in windows nobody sees.
+	static idCVar* const stockTimeEvery=cvarSystem->Find("ui_riscosStockTimeEvery");
+	const int every=stockTimeEvery ? stockTimeEvery->GetInteger() : 1;
+	if (every>1 && ++riscosStockTimeSkips<every) { remastered->ProfileUnseen(0); return true; }
+	riscosStockTimeSkips=0;
+#endif
 	if (r_skipGuiShaders.GetInteger()!=1 && r_skipGuiShaders.GetInteger()!=3) RunTimeEvents(drawTime);
 	remastered->ProfileUnseen(profiling ? std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count() : 0);
 	return true;

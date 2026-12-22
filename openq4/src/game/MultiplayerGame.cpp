@@ -22817,6 +22817,15 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 idMultiplayerGame::UpdateHud
 ================
 */
+#if defined( __riscos__ )
+// RISC OS port (diagnostic): g_riscosHudStats N also times UpdateHud's tail by part
+extern idCVar g_riscosHudStats;
+static double riscosMH[8]; static int riscosMHCalls;
+static double RiscosMHNow( void ) { return idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); }
+#define RMH( k, call ) if ( g_riscosHudStats.GetInteger() > 0 ) { const double riscosT0 = RiscosMHNow(); call riscosMH[k] += RiscosMHNow() - riscosT0; } else { call }
+#else
+#define RMH( k, call ) call
+#endif
 void idMultiplayerGame::UpdateHud( idUserInterface* _mphud ) {
 	idPlayer *localPlayer;
 
@@ -23176,17 +23185,25 @@ void idMultiplayerGame::UpdateHud( idUserInterface* _mphud ) {
 		MPMatchControlClearManagedContext( *_mphud );
 		clientMatchHudProjectedViewRevision = 0;
 	} else {
-		ProjectClientManagedMatchContext( _mphud );
+		RMH( 0, ProjectClientManagedMatchContext( _mphud ); )
 	}
 	// openQ4: an Arena presentation shot (the introductions, the entrance, the
 	// spawn-in and the result ceremony) is a camera, not the player's eyes.
 	// Both match HUDs keep only its letterbox and cards and the centre notice.
 	_mphud->SetStateBool( "arena_hudHidden", ArenaCampaignPresentationActive() );
-	PublishClientOptions( _mphud, localPlayer );
-	PublishRemasteredHud( _mphud, localPlayer );
-	_mphud->StateChanged( gameLocal.time );
+	RMH( 1, PublishClientOptions( _mphud, localPlayer ); )
+	RMH( 2, PublishRemasteredHud( _mphud, localPlayer ); )
+	RMH( 3, _mphud->StateChanged( gameLocal.time ); )
 
-	statManager->UpdateInGameHud( _mphud, ( localPlayer->usercmd.buttons & BUTTON_INGAMESTATS ) != 0 );
+	RMH( 4, statManager->UpdateInGameHud( _mphud, ( localPlayer->usercmd.buttons & BUTTON_INGAMESTATS ) != 0 ); )
+#if defined( __riscos__ )
+	if ( g_riscosHudStats.GetInteger() > 0 && ++riscosMHCalls >= g_riscosHudStats.GetInteger() ) {
+		common->Printf( "MPHUD us/frame: managedCtx %.0f clientOptions %.0f remastered %.0f stateChanged %.0f statHud %.0f\n",
+			riscosMH[0] / riscosMHCalls, riscosMH[1] / riscosMHCalls, riscosMH[2] / riscosMHCalls, riscosMH[3] / riscosMHCalls, riscosMH[4] / riscosMHCalls );
+		for ( int i = 0; i < 8; i++ ) riscosMH[i] = 0.0;
+		riscosMHCalls = 0;
+	}
+#endif
 
 	//update awards
 	if ( gameLocal.isClient || gameLocal.isListenServer) {

@@ -5145,7 +5145,34 @@ static void Player_RefreshCrosshairGUI( idUserInterface *cursor, const rvWeapon 
 idPlayer::DrawHUD
 ===============
 */
+#if defined( __riscos__ )
+// RISC OS port (diagnostic): g_riscosHudStats N: every N frames, DrawHUD's parts (us)
+idCVar g_riscosHudStats( "g_riscosHudStats", "0", CVAR_GAME | CVAR_INTEGER, "RISC OS (diagnostic): every N frames, time the HUD's drawing by part" );
+static double riscosHT[8]; static int riscosHTCalls;
+static const char *riscosHTNames[] = { "cursor", "updateStats", "markers", "statusBar", "wheel", "all", "mpUpdate", "mpRedraw" };
+static double RiscosHTNow( void ) { return idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); }
+#define RHT( k, call ) if ( g_riscosHudStats.GetInteger() > 0 ) { const double riscosT0 = RiscosHTNow(); call riscosHT[k] += RiscosHTNow() - riscosT0; } else { call }
+struct riscosHudTimer_t {
+	double t0;
+	riscosHudTimer_t() { t0 = g_riscosHudStats.GetInteger() > 0 ? RiscosHTNow() : 0.0; }
+	~riscosHudTimer_t() {
+		if ( g_riscosHudStats.GetInteger() <= 0 ) return;
+		riscosHT[5] += RiscosHTNow() - t0;
+		if ( ++riscosHTCalls >= g_riscosHudStats.GetInteger() ) {
+			idStr line = "HUDDRAW us/frame:";
+			for ( int i = 0; i < 8; i++ ) { line += va( " %s %.0f", riscosHTNames[i], riscosHT[i] / riscosHTCalls ); riscosHT[i] = 0.0; }
+			common->Printf( "%s\n", line.c_str() );
+			riscosHTCalls = 0;
+		}
+	}
+};
+#define RHT_ALL riscosHudTimer_t riscosHudTimer;
+#else
+#define RHT( k, call ) call
+#define RHT_ALL
+#endif
 void idPlayer::DrawHUD( idUserInterface *_hud ) {
+	RHT_ALL
 #ifdef __ANDROID__
 	if ( this == gameLocal.GetLocalPlayer() ) {
 		cvarSystem->SetCVarBool( "ui_touchCanReload", weapon && !spectating && weapon->ClipSize() > 0 );
@@ -5373,7 +5400,7 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 				crossSize = crossSize - crossSize % 8;
 				cvarSystem->SetCVarInteger( "g_crosshairSize", crossSize );
 				cursor->SetStateInt( "g_crosshairSize", crossSize );
-				cursor->Redraw( gameLocal.time );
+				RHT( 0, cursor->Redraw( gameLocal.time ); )
 				// openQ4: switching the animated crosshair hands the combat picture
 				// over, or back, through the same refresh as a color change
 				if ( rvAnimatedCrosshair::ConsumeToggle() ) {
@@ -5391,7 +5418,7 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 			}
 		}	
 
-		UpdateHudStats( _hud );
+		RHT( 1, UpdateHudStats( _hud ); )
 
 		// openQ4: The Awakening's HUD turns its ship panel's view cone (m03, on
 		// foot) by the view's yaw, which its game code wrote here; retail's HUD
@@ -5401,7 +5428,7 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 		}
 		// Project against the actual presentation camera, after the scene and
 		// below HUD panels and wheels. DrawHUD owns cinematic/GUI/vehicle gates.
-		gameLocal.mpGame.objectiveMarkers.Draw( this, _hud, GetRenderView() );
+		RHT( 2, gameLocal.mpGame.objectiveMarkers.Draw( this, _hud, GetRenderView() ); )
 
 		if ( focusBrackets ) {
 			// If 2d_calc is still true then the gui didnt render so we can abandon it
@@ -5418,9 +5445,9 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 				// TODO: Find a way to get bracket text from gui to hud
 			}
 		}		
-		DrawHudWithStatusBar( _hud );
+		RHT( 3, DrawHudWithStatusBar( _hud ); )
 		if ( !gameLocal.isMultiplayer ) {
-			DrawWeaponWheel();
+			RHT( 4, DrawWeaponWheel(); )
 		}
 	}
 
@@ -5431,8 +5458,8 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 			_mphud = gameLocal.GetLocalPlayer()->mphud;
 		}
 		if ( _mphud ) {
-			gameLocal.mpGame.UpdateHud( _mphud );
-			_mphud->Redraw( gameLocal.time );
+			RHT( 6, gameLocal.mpGame.UpdateHud( _mphud ); )
+			RHT( 7, _mphud->Redraw( gameLocal.time ); )
 		}
 		
 		if ( overlayHud && overlayHudTime > gameLocal.time && overlayHudTime != 0 ) {

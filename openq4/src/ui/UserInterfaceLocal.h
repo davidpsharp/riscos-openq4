@@ -142,6 +142,8 @@ private:
 	idDict                      evaluatedHudState;
 	int                         evaluatedHudTime = 0;
 	bool                        evaluatedHudValid = false;
+	int						riscosStockStateSkips = 0;	// RISC OS port: ui_riscosStockStateEvery
+	int						riscosStockTimeSkips = 0;	// RISC OS port: ui_riscosStockTimeEvery
 	idWindow *					desktop;
 	idChatWindow *				chatWindow; // owned by desktop; transient MP presentation
 	idRetainedHud*				retainedHud; // transient presentation, never part of saved GUI framing

@@ -61,6 +61,10 @@ extern idCVar r_skipGuiShaders;		// 1 = don't render any gui elements on surface
 extern idCVar gui_debugScript;
 idCVar ui_aspectCorrection( "ui_aspectCorrection", "1", CVAR_GUI | CVAR_ARCHIVE | CVAR_BOOL,
 	"preserve classic 4:3 layout for 2D UI (menu, HUD, console, loading/init); 0 = stretch to full 2D viewport" );
+#if defined( __riscos__ )
+idCVar ui_riscosStockTimeEvery( "ui_riscosStockTimeEvery", "2", CVAR_GUI | CVAR_INTEGER, "RISC OS: under a Remastered HUD, run the hidden stock windows' timed events every N frames (1: every frame)" );
+static idCVar ui_riscosStockStateEvery( "ui_riscosStockStateEvery", "8", CVAR_GUI | CVAR_INTEGER, "RISC OS: under a Remastered HUD, re-evaluate the hidden stock windows' expressions every N state changes (1: every one)" );
+#endif
 static idCVar ui_retainedHudStateCache( "ui_retainedHudStateCache", "1", CVAR_GUI | CVAR_BOOL | CVAR_NOCHEAT,
 	"reuse unchanged stock HUD state evaluation between events while its retained peer draws" );
 
@@ -1753,6 +1757,18 @@ void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
 		if ( same ) return;
 	}
 	evaluatedHudValid = false;
+#if defined( __riscos__ )
+	// RISC OS port: while the Remastered document draws in its place, the stock
+	// windows' expressions (their own registers, nothing the game or the
+	// document reads) are refreshed every Nth state change, not every frame:
+	// the multiplayer HUD's walk cost ~1.6 ms a frame on a Pi 4. Events and
+	// timed scripts still run every frame; a switch to Classic draws
+	// at most N-1 frames old values once. ui_riscosStockStateEvery 1: every frame.
+	if ( cache && ui_riscosStockStateEvery.GetInteger() > 1 && ++riscosStockStateSkips < ui_riscosStockStateEvery.GetInteger() ) {
+		return;
+	}
+	riscosStockStateSkips = 0;
+#endif
 	if (desktop) {
 		desktop->StateChanged( redraw );
 	}

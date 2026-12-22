@@ -1477,6 +1477,7 @@ Parms will typically be allocated with R_FrameAlloc
 // RISC OS port (diagnostic): r_riscosFrontEndStats N: every N frames, where R_RenderView's time goes
 idCVar r_riscosFrontEndStats( "r_riscosFrontEndStats", "0", CVAR_RENDERER | CVAR_INTEGER, "RISC OS (diagnostic): every N frames, print R_RenderView's phases in us" );
 double riscosAMS[7];
+double riscosACC[3];
 static double riscosFT[2][10]; static int riscosFTViews[2], riscosFTFrames, riscosFTLastFrame = -1;
 static double RiscosFTNow( void ) { return idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond(); }
 #define RISCOS_FT_BEGIN const int riscosFTKind = 0; double riscosFT0 = RiscosFTNow(), riscosFT1;
@@ -1493,6 +1494,9 @@ static void RiscosFTView( void ) {
 			const double *t = riscosFT[0];
 			common->Printf( "FRONTEND us/frame (%.1f views): setup %.0f matrices %.0f findLightsEnts %.0f constrain %.0f lights %.0f models %.0f effects %.0f outlinesRemove %.0f sortSubviews %.0f drawCmd %.0f\n",
 				riscosFTViews[0] / f, t[0] / f, t[1] / f, t[2] / f, t[3] / f, t[4] / f, t[5] / f, t[6] / f, t[7] / f, t[8] / f, t[9] / f );
+			extern double riscosACC[3];
+			common->Printf( "FRONTEND ambient uploads/frame: %.0f us, %.0f KB in %.1f\n", riscosACC[0] / f, riscosACC[1] / f / 1024.0, riscosACC[2] / f );
+			riscosACC[0] = riscosACC[1] = riscosACC[2] = 0.0;
 			common->Printf( "FRONTEND models us/frame: dynamicModel %.0f ambientSurfs %.0f interactions %.0f (creating %.0f, %.1f a frame); effects serviced %.0f us, %.1f a frame\n", riscosAMS[0] / f, riscosAMS[1] / f, riscosAMS[2] / f, riscosAMS[3] / f, riscosAMS[4] / f, riscosAMS[5] / f, riscosAMS[6] / f );
 			memset( riscosAMS, 0, sizeof( riscosAMS ) );
 			memset( riscosFT, 0, sizeof( riscosFT ) );

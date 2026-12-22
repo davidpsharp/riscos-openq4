@@ -13545,6 +13545,7 @@ light-culled triangles did; a lone interaction draws its own triangles.
 idCVar r_riscosMultiLight( "r_riscosMultiLight", "0", CVAR_RENDERER | CVAR_INTEGER, "RISC OS: with no shadows, draw each surface once with up to N (2-4) of its lights; 0 off", 0, 4 );
 
 static const int RISCOS_ML_MAX = 4;
+static const int RISCOS_ML_AMBIENT_UNIT = 3 + 2 * RISCOS_ML_MAX;	// the ambient normal map (cube)
 struct riscosMLEntry_t {
 	drawInteraction_t			din;
 	const srfTriangles_t *		ambientTri;		// the receiver's whole surface (NULL: draw din.surf->geo alone)
@@ -13568,6 +13569,7 @@ static riscosMLProgram_t riscosMLProgram[RISCOS_ML_MAX + 1];
 // multi-light's first draw of each writes its depth and colour (replace, depth LESS) instead of adding
 // to the depth pass's black: ~150 fewer draws a fight frame. Surfaces it won't draw get the depth pass
 // just before its draws; translucent interactions wait until after them (they'd be painted over).
+idCVar r_riscosMLAmbient( "r_riscosMLAmbient", "0", CVAR_RENDERER | CVAR_BOOL, "RISC OS: with r_riscosMultiLight, ambient lights join the multi-light draws (their fixed direction from the ambient normal map, as the classic path)" );
 idCVar r_riscosMLDepth( "r_riscosMLDepth", "0", CVAR_RENDERER | CVAR_BOOL, "RISC OS: with r_riscosMultiLight, its first draw of an opaque surface also fills its depth (no depth-pass draw)" );
 bool RB_RiscosMLDepthCandidate( const drawSurf_t *surf );	// draw_common.cpp
 static bool riscosMLDepthActive;
@@ -13745,14 +13747,19 @@ static const char *RB_RiscosMLFragmentSource( int n ) {
 		"varying vec3 v_L[N];\n"
 		"varying vec3 v_H[N];\n"
 		"varying vec4 v_proj[N];\n"
+		"uniform samplerCube u_ambient;\n"
 		"vec3 lightTerm( int i, sampler2D fall, sampler2D proj, vec3 n, vec3 diffuse, vec3 specular ) {\n"
 		"	vec4 p = v_proj[i];\n"
+		// an ambient light (u_p[8 + 7i].w 1) lights from the ambient normal map's fixed direction,
+		// as the classic path's cube lookup does, and also lights back faces
+		"	bool amb = u_p[8 + 7 * i].w > 0.5;\n"
+		"	vec3 ld = amb ? textureCube( u_ambient, vec3( 0.0, 0.0, 1.0 ) ).rgb * 2.0 - 1.0 : normalize( v_L[i] );\n"
 		// interaction.vfp: falloff TXP (s, 0.5, 0, 1), projection TXP (s, t, -, q)
-		"	vec3 light = dot( normalize( v_L[i] ), n ) * texture2D( fall, vec2( p.w, 0.5 ) ).rgb * texture2DProj( proj, p.xyz ).rgb;\n"
+		"	vec3 light = dot( ld, n ) * texture2D( fall, vec2( p.w, 0.5 ) ).rgb * texture2DProj( proj, p.xyz ).rgb;\n"
 		"	if ( u_p[7].z > 0.5 ) {\n"
 		// the light-culled triangles held only what faced the light inside its volume
 		"		vec2 st = p.xy / p.z;\n"
-		"		if ( p.z <= 0.0 || v_L[i].z <= 0.0 || st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0 || p.w < 0.0 || p.w > 1.0 ) return vec3( 0.0 );\n"
+		"		if ( p.z <= 0.0 || ( !amb && v_L[i].z <= 0.0 ) || st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0 || p.w < 0.0 || p.w > 1.0 ) return vec3( 0.0 );\n"
 		"	}\n"
 		"	vec3 h = normalize( v_H[i] );\n"
 		"	float s = clamp( dot( h, n ) * 4.0 - 3.0, 0.0, 1.0 );\n"
@@ -13827,6 +13834,10 @@ static bool RB_RiscosMLBuildProgram( int n ) {
 			glUniform1iARB( loc, i );
 		}
 	}
+	const GLint ambientLoc = glGetUniformLocationARB( p.object, "u_ambient" );
+	if ( ambientLoc >= 0 ) {
+		glUniform1iARB( ambientLoc, RISCOS_ML_AMBIENT_UNIT );
+	}
 	glUseProgramObjectARB( 0 );
 	p.params = glGetUniformLocationARB( p.object, "u_p" );
 	common->Printf( "r_riscosMultiLight: %d-light interaction program ready\n", n );
@@ -13837,7 +13848,7 @@ static bool RB_RiscosMLBuildProgram( int n ) {
 static int RB_RiscosMLActive( void ) {
 	const int want = Min( r_riscosMultiLight.GetInteger(), RISCOS_ML_MAX );
 	if ( want < 2 || r_shadows.GetBool() || !glConfig.GLSLProgramAvailable || r_testARBProgram.GetBool()
-		|| RB_UseSimpleInteractionShader() || RB_EnhancedMaterialShadingActive() || glConfig.maxTextureImageUnits < 3 + 2 * want ) {
+		|| RB_UseSimpleInteractionShader() || RB_EnhancedMaterialShadingActive() || glConfig.maxTextureImageUnits < 4 + 2 * RISCOS_ML_MAX ) {
 		return 0;
 	}
 	if ( riscosMLProgramGeneration != tr.videoRestartCount ) {
@@ -13860,7 +13871,7 @@ static void RB_RiscosMLInteractions( const drawSurf_t *list ) {
 	}
 	const viewLight_t *vLight = backEnd.vLight;
 	{
-		int why = !riscosMLCollecting ? 0 : vLight->lightShader->IsAmbientLight() ? 1 
+		int why = !riscosMLCollecting ? 0 : ( vLight->lightShader->IsAmbientLight() && !r_riscosMLAmbient.GetBool() ) ? 1 
 			: RB_DrawSurfChainNeedsCelBanding( list ) ? 3 : -1;
 		if ( why >= 0 ) {
 			for ( const drawSurf_t *s2 = list; s2; s2 = s2->nextOnLight ) riscosMLWhy[why]++;
@@ -14014,6 +14025,8 @@ static void RB_RiscosMLFlush( int maxLights ) {
 	glDisableVertexAttribArrayARB( 5 );
 	glDisableVertexAttribArrayARB( 6 );
 	glDisableVertexAttribArrayARB( 7 );
+	// ambient lights read their fixed direction from it (r_riscosMLAmbient); bound once a flush
+	globalImages->ambientNormalMap->BindUntracked( RISCOS_ML_AMBIENT_UNIT );
 	glEnableVertexAttribArrayARB( 8 );
 	glEnableVertexAttribArrayARB( 9 );
 	glEnableVertexAttribArrayARB( 10 );
@@ -14130,6 +14143,7 @@ static void RB_RiscosMLFlush( int maxLights ) {
 				const drawInteraction_t &kdin = riscosML[order[start + k]].din;
 				idVec4 *l = &params[8 + 7 * k];
 				l[0] = kdin.localLightOrigin;
+				l[0].w = kdin.ambientLight ? 1.0f : 0.0f;
 				l[1] = kdin.lightProjection[0];
 				l[2] = kdin.lightProjection[1];
 				l[3] = kdin.lightProjection[2];
@@ -14169,7 +14183,7 @@ static void RB_RiscosMLFlush( int maxLights ) {
 	glDisableVertexAttribArrayARB( 10 );
 	glDisableVertexAttribArrayARB( 11 );
 	glDisableClientState( GL_COLOR_ARRAY );
-	for ( int unit = 2 * RISCOS_ML_MAX + 2; unit >= 0; unit-- ) {
+	for ( int unit = RISCOS_ML_AMBIENT_UNIT; unit >= 0; unit-- ) {
 		if ( unit < MAX_MULTITEXTURE_UNITS && unit < glConfig.maxTextureUnits ) {
 			GL_SelectTextureNoClient( unit );
 			globalImages->BindNull();

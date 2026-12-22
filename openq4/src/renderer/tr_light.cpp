@@ -265,7 +265,19 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 		R_DeriveTangents( tri );
 	}
 
+#if defined( __riscos__ )
+	// RISC OS port (diagnostic): r_riscosFrontEndStats also times these vertex uploads
+	extern idCVar r_riscosFrontEndStats; extern double riscosACC[3];
+	const double riscosC0 = r_riscosFrontEndStats.GetInteger() > 0 ? idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() : 0.0;
+#endif
 	vertexCache.Alloc( tri->verts, tri->numVerts * sizeof( tri->verts[0] ), &tri->ambientCache );
+#if defined( __riscos__ )
+	if ( r_riscosFrontEndStats.GetInteger() > 0 ) {
+		riscosACC[0] += idLib::sys->GetClockTicks() * 1000000.0 / idLib::sys->ClockTicksPerSecond() - riscosC0;
+		riscosACC[1] += tri->numVerts * sizeof( tri->verts[0] );
+		riscosACC[2] += 1.0;
+	}
+#endif
 	if ( !tri->ambientCache ) {
 		tri->gpuSkinningDeferred = false;
 		return false;
