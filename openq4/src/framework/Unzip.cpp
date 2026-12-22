@@ -73,6 +73,182 @@
 # define TRYFREE(p) {if (p) Mem_Free(p);}
 #endif
 
+#if defined( __riscos__ )
+/*
+  RISC OS port: a pak is read through a cache of 4 KB blocks per read handle. The unzip seeks
+  before every header and every member (93,000 seeks loading a save), and each fseek dropped
+  stdio's buffer, so the next small read refilled it from the file: about 0.23 ms each on a
+  Pi 4's SD card, 21 s in all, and dearer still under emulation. Here seeking only moves a
+  position and small reads are copied from the blocks; reads of RISCOS_UNZ_DIRECT bytes or
+  more (member data) go straight to the file, as before. The bytes read are the same. A handle
+  belongs to one reader at a time (see the pool below), so only the FILE -> cache map is
+  locked. (After riscos-quake3's ioapi.c cache.)
+*/
+#define RISCOS_UNZ_BLOCK	4096
+#define RISCOS_UNZ_BLOCKS	16		// up to 64 KB a handle, allocated as used
+#define RISCOS_UNZ_DIRECT	16384
+
+namespace {
+	struct riscosUnzBlock_t {
+		long			start = -1;		// offset in the file; -1: unused
+		long			len = 0;
+		unsigned long	used = 0;
+		unsigned char *	data = NULL;
+	};
+	struct riscosUnzCache_t {
+		long				size = -1;	// the file's length, -1 until known
+		long				pos = 0;	// where the next read starts
+		unsigned long		clock = 0;
+		riscosUnzBlock_t	blocks[ RISCOS_UNZ_BLOCKS ];
+		~riscosUnzCache_t() { for ( riscosUnzBlock_t &b : blocks ) { free( b.data ); } }
+	};
+	std::mutex										riscosUnzLock;
+	std::atomic<unsigned>							riscosUnzFills, riscosUnzDirect;	// file reads (com_speeds)
+	std::unordered_map<FILE *, riscosUnzCache_t *>	*riscosUnzCaches;	// never freed (as the pool)
+
+	riscosUnzCache_t *RiscosUnzCache( FILE *f ) {
+		std::lock_guard<std::mutex> lock( riscosUnzLock );
+		if ( riscosUnzCaches == NULL ) {
+			riscosUnzCaches = new std::unordered_map<FILE *, riscosUnzCache_t *>;
+		}
+		riscosUnzCache_t *&c = ( *riscosUnzCaches )[ f ];
+		if ( c == NULL ) {
+			c = new riscosUnzCache_t;
+			c->pos = ftell( f );
+		}
+		return c;
+	}
+	long RiscosUnzSize( FILE *f, riscosUnzCache_t *c ) {
+		if ( c->size < 0 && fseek( f, 0, SEEK_END ) == 0 ) {
+			c->size = ftell( f );
+		}
+		return c->size;
+	}
+	riscosUnzBlock_t *RiscosUnzBlockAt( FILE *f, riscosUnzCache_t *c, long pos ) {
+		const long start = pos - pos % RISCOS_UNZ_BLOCK;
+		riscosUnzBlock_t *oldest = &c->blocks[ 0 ];
+		for ( riscosUnzBlock_t &b : c->blocks ) {
+			if ( b.start == start ) {
+				b.used = ++c->clock;
+				return &b;
+			}
+			if ( b.start < 0 || ( oldest->start >= 0 && b.used < oldest->used ) ) {
+				oldest = &b;
+			}
+		}
+		riscosUnzBlock_t *b = oldest;
+		if ( b->data == NULL && ( b->data = (unsigned char *)malloc( RISCOS_UNZ_BLOCK ) ) == NULL ) {
+			return NULL;
+		}
+		b->start = -1;
+		riscosUnzFills++;
+		b->len = c->size - start < RISCOS_UNZ_BLOCK ? c->size - start : RISCOS_UNZ_BLOCK;
+		if ( fseek( f, start, SEEK_SET ) != 0 || fread( b->data, 1, (size_t)b->len, f ) != (size_t)b->len ) {
+			return NULL;
+		}
+		b->start = start;
+		b->used = ++c->clock;
+		return b;
+	}
+}
+
+// openQ4$NoPakCache set: plain stdio, as before (for comparing)
+static bool RiscosUnzOff( void ) {
+	static int off = -1;
+	if ( off < 0 ) {
+		off = getenv( "openQ4$NoPakCache" ) != NULL;
+	}
+	return off != 0;
+}
+
+static int RiscosUnzSeek( FILE *f, long off, int whence ) {
+	if ( RiscosUnzOff() ) {
+		return fseek( f, off, whence );
+	}
+	riscosUnzCache_t *c = RiscosUnzCache( f );
+	long to;
+	switch ( whence ) {
+		case SEEK_SET: to = off; break;
+		case SEEK_CUR: to = c->pos + off; break;
+		case SEEK_END: if ( RiscosUnzSize( f, c ) < 0 ) { return -1; } to = c->size + off; break;
+		default: return -1;
+	}
+	if ( to < 0 ) {
+		return -1;
+	}
+	c->pos = to;
+	return 0;
+}
+
+static long RiscosUnzTell( FILE *f ) {
+	if ( RiscosUnzOff() ) {
+		return ftell( f );
+	}
+	return RiscosUnzCache( f )->pos;
+}
+
+static size_t RiscosUnzRead( void *buf, size_t size, size_t n, FILE *f ) {
+	if ( RiscosUnzOff() ) {
+		return fread( buf, size, n, f );
+	}
+	riscosUnzCache_t *c = RiscosUnzCache( f );
+	if ( size == 0 || n == 0 || RiscosUnzSize( f, c ) < 0 || c->pos >= c->size ) {
+		return 0;
+	}
+	size_t want = size * n;
+	if ( want > (size_t)( c->size - c->pos ) ) {
+		want = (size_t)( c->size - c->pos );
+	}
+	size_t done = 0;
+	if ( want >= RISCOS_UNZ_DIRECT ) {
+		if ( fseek( f, c->pos, SEEK_SET ) != 0 ) {
+			return 0;
+		}
+		riscosUnzDirect++;
+		done = fread( buf, 1, want, f );
+	} else {
+		unsigned char *out = (unsigned char *)buf;
+		while ( done < want ) {
+			riscosUnzBlock_t *b = RiscosUnzBlockAt( f, c, c->pos + (long)done );
+			if ( b == NULL ) {
+				break;
+			}
+			const long from = c->pos + (long)done - b->start;
+			size_t take = (size_t)( b->len - from );
+			if ( take > want - done ) {
+				take = want - done;
+			}
+			memcpy( out + done, b->data + from, take );
+			done += take;
+		}
+	}
+	c->pos += (long)done;
+	return done / size;
+}
+
+void riscos_unzip_stats( void ) {	// com_speeds (diagnostic)
+	common->Printf( "UNZIP block reads %u, direct reads %u\n", riscosUnzFills.load(), riscosUnzDirect.load() );
+}
+
+static int RiscosUnzClose( FILE *f ) {
+	{
+		std::lock_guard<std::mutex> lock( riscosUnzLock );
+		if ( riscosUnzCaches != NULL ) {
+			auto it = riscosUnzCaches->find( f );
+			if ( it != riscosUnzCaches->end() ) {
+				delete it->second;
+				riscosUnzCaches->erase( it );
+			}
+		}
+	}
+	return fclose( f );
+}
+
+#define fseek RiscosUnzSeek
+#define ftell RiscosUnzTell
+#define fread RiscosUnzRead
+#define fclose RiscosUnzClose
+#endif
 #define SIZECENTRALDIRITEM (0x2e)
 #define SIZEZIPLOCALHEADER (0x1e)
 

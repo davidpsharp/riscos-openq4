@@ -8534,6 +8534,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// we are valid for game draws now
 	mapSpawned = true;
+#ifdef __riscos__
+	common->Printf( "RISCOS map ready at %.1f s\n", Sys_Milliseconds() / 1000.0 );	// RISC OS port (load timing)
+#endif
 	if ( IsDedicatedServer() ) {
 		common->Printf( "Dedicated map ready: %s\n", mapString.c_str() );
 	}

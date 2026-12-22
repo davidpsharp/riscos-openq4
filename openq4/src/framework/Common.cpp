@@ -843,6 +843,7 @@ int				time_backend;			// renderSystem backend time
 static int		riscos_timeSession, riscos_timeUpdateScreen;	// com_speeds: session->Frame, UpdateScreen
 extern "C" unsigned int riscos_clock_calls( void );	// riscos/compat/riscos_runtime.c (diagnostic)
 extern "C" double riscos_clock_cost_us( void );
+void riscos_unzip_stats( void );	// framework/Unzip.cpp (diagnostic)
 #endif
 
 int				com_frameTime;			// simulation time for the current frame in milliseconds
@@ -7253,6 +7254,7 @@ void idCommonLocal::Frame( void ) {
 				if ( ++riscosClockFrames >= 300 ) {
 					const unsigned int calls = riscos_clock_calls();
 					Printf( "CLOCK reads/frame %.1f; one read %.2f us\n", ( calls - riscosClockLast ) / (double)riscosClockFrames, riscos_clock_cost_us() );
+					riscos_unzip_stats();
 					riscosClockLast = riscos_clock_calls();
 					riscosClockFrames = 0;
 				}
@@ -8148,6 +8150,9 @@ void idCommonLocal::Init( int argc, const char **argv, const char *cmdline ) {
 		Sys_DestroySplash();
 
 		Printf( "--- Common Initialization Complete ---\n" );
+#ifdef __riscos__
+		Printf( "RISCOS started at %.1f s\n", Sys_Milliseconds() / 1000.0 );	// RISC OS port (start-up timing)
+#endif
 #ifdef __riscos__
 		FS_RiscosStartupLooseCache( false );
 		riscos_prof_restart(); // RISC OS port: openQ4$Profile keeps what follows the load
