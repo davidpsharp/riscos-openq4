@@ -596,3 +596,16 @@ com_speeds on RISC OS also prints ss (session->Frame), us (UpdateScreen) and gd 
   at 30 Hz, physics steps double, and 60 Hz machines can't play it over the network. Needs
   time-based weapon ticks and waitFrame first; at most an opt-in single-player Pi option.
   Parked by David 2026-12-22: maybe another time.
+
+## MWC (Andy Youll's MultiWorkerCores), 2026-12-23
+- Built with crossdev 1.18 (image openq4-riscos-mwc, riscos/docker-mwc; `Q4_IMAGE=openq4-riscos-mwc
+  BUILD=build/meson-mwc`). Pi 4 bigfight: 0.1.41 22.8 fps; 1.18 + own mixer thread, no MWC 23.4;
+  with MWC (GL thread and mixer on workers) 30.8-34.3. KB: lessons/2026-12-23-mwc-multicore-in-a-game.md.
+- Switches: openQ4$MWC 0 (no worker threads), openQ4$MWCGL 0 (no Mesa GL thread), openQ4$MWCMixer 0
+  (mixer on core 0), openQ4$Mixer 0 (SDL audio as before), openQ4$MWCJobs 1 (job system on workers).
+- Open: loading is slower (1.18 alone: map ready 98 -> 115 s; with MWC threads 134 s, start 25 -> 35 s);
+  openQ4$Profile records nothing with the 1.18 UnixLib (its callback hook needs updating); the
+  UnixLib crash when a core-0 thread ends beside MWC threads (stale context in
+  __pthread_yield_return) is avoided, not fixed: tell Andy (via David). RoMac/RoWin: the Linux MWC
+  module won't load (RoMac engine needs Linux threads; rol-run's work).
+- Not released yet: needs the toolchain move (release.sh image) and David's call on the load cost.
