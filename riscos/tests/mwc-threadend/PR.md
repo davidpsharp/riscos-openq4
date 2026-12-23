@@ -1,4 +1,4 @@
-# PR for adyoull/riscos-unixlib (draft for David to review; not sent)
+# PR for adyoull/riscos-unixlib: sent 2026-12-23 as https://github.com/adyoull/riscos-unixlib/pull/7
 
 Branch: `fix-pthread-join-race` (local clone ~/code/ext/riscos-unixlib-pr, one commit on v5.0.3.16)
 

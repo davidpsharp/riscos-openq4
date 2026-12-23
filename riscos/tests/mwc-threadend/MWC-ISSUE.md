@@ -1,4 +1,4 @@
-# Issue for adyoull/riscos-mwc (draft for David to review; not sent)
+# Issue for adyoull/riscos-mwc: sent 2026-12-23 as https://github.com/adyoull/riscos-mwc/issues/1
 
 **Title:** pthread_join can hang when threads run on worker cores (UnixLib fix in riscos-unixlib PR #N)
 
