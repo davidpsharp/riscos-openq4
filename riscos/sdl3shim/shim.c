@@ -494,9 +494,13 @@ bool SDL_GL_SetAttribute(SDL_GLAttr a, int v) { int b = glattr3to2(a); return b 
 bool SDL_GL_GetAttribute(SDL_GLAttr a, int *v) { int b = glattr3to2(a); if (b < 0) { *v = 0; return true; } return s2_gl_get_attribute(b, v) == 0; }
 void SDL_GL_ResetAttributes(void) { s2_gl_reset_attributes(); }
 extern void riscos_check_renderer(void); /* riscos/compat/riscos_runtime.c */
+extern void riscos_mwc_gl_begin(void), riscos_mwc_gl_end(void); /* riscos/compat/riscos_mwc.c */
 SDL_GLContext SDL_GL_CreateContext(SDL_Window *w)
 {
-  SDL_GLContext c = (SDL_GLContext)s2_gl_create_context(W2(w));
+  SDL_GLContext c;
+  riscos_mwc_gl_begin();
+  c = (SDL_GLContext)s2_gl_create_context(W2(w));
+  riscos_mwc_gl_end();
   if (c)
     riscos_check_renderer();
   return c;

@@ -661,7 +661,13 @@ file just releases it.
 ====================================================================
 */
 
+// RISC OS port: off. It took no files here ("0 of 0 prefetched files taken" on a Pi), but each level load still made and ended its worker thread, and with
+// MWC's other cores in use (Mesa's GL thread) that thread's end sometimes crashed UnixLib.
+#ifdef __riscos__
+idCVar image_prefetchLevelImages( "image_prefetchLevelImages", "0", CVAR_RENDERER | CVAR_BOOL,
+#else
 idCVar image_prefetchLevelImages( "image_prefetchLevelImages", "1", CVAR_RENDERER | CVAR_BOOL,
+#endif
 	"read and fingerprint a level's precompressed textures on worker threads while earlier ones upload" );
 
 namespace {

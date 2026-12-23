@@ -90,6 +90,85 @@ void riscos_gl_swapped(void)
   if (swaps < 10 && ++swaps == 10)
     tile_alloc_unset();
 }
+/* GL calls that make Mesa's GL thread (V3DM$GLThread) finish all queued work before they answer:
+   calls, time and the costliest caller per name, in the 5 s line (a sync's time is the wait). */
+#define SYNC_MAX 24
+static struct { const char *name; unsigned n; uint64_t us, worst; void *worstFrom; } syncs[SYNC_MAX];
+static void sync_note(const char *name, uint64_t us, void *from)
+{
+  int i;
+  for (i = 0; i < SYNC_MAX && syncs[i].name && syncs[i].name != name; i++)
+    ;
+  if (i == SYNC_MAX)
+    return;
+  syncs[i].name = name; syncs[i].n++; syncs[i].us += us;
+  if (us > syncs[i].worst) { syncs[i].worst = us; syncs[i].worstFrom = from; }
+}
+static void syncs_report(unsigned wf)
+{
+  if (!wf || !syncs[0].name)
+    return;
+  fprintf(stderr, "\nopenQ4: queries per frame (calls/ms, worst from):");
+  for (int i = 0; i < SYNC_MAX && syncs[i].name; i++)
+    if (syncs[i].n)
+      fprintf(stderr, " %s %.1f/%.2f %p", syncs[i].name, (double)syncs[i].n / wf, syncs[i].us / 1000.0 / wf, syncs[i].worstFrom);
+  for (int i = 0; i < SYNC_MAX; i++) { syncs[i].n = 0; syncs[i].us = 0; syncs[i].worst = 0; }
+}
+#define SYNCED(nm, T, call) do { static const char k[] = nm; if (!enabled()) return call; uint64_t t0 = now_us(); T r_ = call; sync_note(k, now_us() - t0, __builtin_return_address(0)); return r_; } while (0)
+#define SYNCEDV(nm, call) do { static const char k[] = nm; if (!enabled()) { call; return; } uint64_t t0 = now_us(); call; sync_note(k, now_us() - t0, __builtin_return_address(0)); } while (0)
+unsigned __real_glGetError(void);
+unsigned __wrap_glGetError(void) { SYNCED("GetError", unsigned, __real_glGetError()); }
+void __real_glGetIntegerv(unsigned, int *);
+void __wrap_glGetIntegerv(unsigned p, int *v) { SYNCEDV("GetIntegerv", __real_glGetIntegerv(p, v)); }
+void __real_glGetFloatv(unsigned, float *);
+void __wrap_glGetFloatv(unsigned p, float *v) { SYNCEDV("GetFloatv", __real_glGetFloatv(p, v)); }
+void __real_glGetBooleanv(unsigned, unsigned char *);
+void __wrap_glGetBooleanv(unsigned p, unsigned char *v) { SYNCEDV("GetBooleanv", __real_glGetBooleanv(p, v)); }
+/* GL_SCISSOR_TEST as the game last set it (-1: unknown), so glIsEnabled needn't ask Mesa: with
+   Mesa's GL thread each such query waited for all queued work (3.5 a frame, about 6 ms, from the
+   back end's full-target clears and resolves saving the scissor). glPopAttrib can restore it,
+   so after one it's asked once again. */
+static int scissor_on = -1;
+#define RISCOS_GL_SCISSOR_TEST 0x0C11
+unsigned char __real_glIsEnabled(unsigned);
+static unsigned char is_enabled(unsigned c)
+{
+  if (c == RISCOS_GL_SCISSOR_TEST) {
+    if (scissor_on < 0)
+      scissor_on = __real_glIsEnabled(c) ? 1 : 0;
+    return (unsigned char)scissor_on;
+  }
+  return __real_glIsEnabled(c);
+}
+unsigned char __wrap_glIsEnabled(unsigned c) { SYNCED("IsEnabled", unsigned char, is_enabled(c)); }
+void __real_glEnable(unsigned);
+void __wrap_glEnable(unsigned c) { if (c == RISCOS_GL_SCISSOR_TEST) scissor_on = 1; __real_glEnable(c); }
+void __real_glDisable(unsigned);
+void __wrap_glDisable(unsigned c) { if (c == RISCOS_GL_SCISSOR_TEST) scissor_on = 0; __real_glDisable(c); }
+void __real_glGetTexLevelParameteriv(unsigned, int, unsigned, int *);
+void __wrap_glGetTexLevelParameteriv(unsigned a, int b, unsigned c, int *d) { SYNCEDV("GetTexLevelParameteriv", __real_glGetTexLevelParameteriv(a, b, c, d)); }
+/* extension queries, through riscos_gl_hook */
+static int (*r_GetUniformLocation)(unsigned, const char *);
+static int h_GetUniformLocation(unsigned p, const char *n) { SYNCED("GetUniformLocation", int, r_GetUniformLocation(p, n)); }
+static unsigned (*r_CheckFramebufferStatus)(unsigned);
+static unsigned h_CheckFramebufferStatus(unsigned t) { SYNCED("CheckFramebufferStatus", unsigned, r_CheckFramebufferStatus(t)); }
+static void (*r_GetProgramiv)(unsigned, unsigned, int *);
+static void h_GetProgramiv(unsigned a, unsigned b, int *c) { SYNCEDV("GetProgramiv", r_GetProgramiv(a, b, c)); }
+static void (*r_GetShaderiv)(unsigned, unsigned, int *);
+static void h_GetShaderiv(unsigned a, unsigned b, int *c) { SYNCEDV("GetShaderiv", r_GetShaderiv(a, b, c)); }
+static void (*r_GetObjectParameteriv)(unsigned, unsigned, int *);
+static void h_GetObjectParameteriv(unsigned a, unsigned b, int *c) { SYNCEDV("GetObjectParameteriv", r_GetObjectParameteriv(a, b, c)); }
+static void (*r_GetQueryiv)(unsigned, unsigned, int *);
+static void h_GetQueryiv(unsigned a, unsigned b, int *c) { SYNCEDV("GetQueryiv", r_GetQueryiv(a, b, c)); }
+static void (*r_GetBufferParameteriv)(unsigned, unsigned, int *);
+static void h_GetBufferParameteriv(unsigned a, unsigned b, int *c) { SYNCEDV("GetBufferParameteriv", r_GetBufferParameteriv(a, b, c)); }
+static unsigned char (*r_UnmapBuffer)(unsigned);
+static unsigned char h_UnmapBuffer(unsigned t) { SYNCED("UnmapBuffer", unsigned char, r_UnmapBuffer(t)); }
+static unsigned char (*r_IsProgram)(unsigned);
+static unsigned char h_IsProgram(unsigned p) { SYNCED("IsProgram", unsigned char, r_IsProgram(p)); }
+static void (*r_GetProgramivARB)(unsigned, unsigned, int *);
+static void h_GetProgramivARB(unsigned a, unsigned b, int *c) { SYNCEDV("GetProgramivARB", r_GetProgramivARB(a, b, c)); }
+
 void riscos_gl_stats_swap(uint64_t us)
 {
   static uint64_t last;
@@ -124,6 +203,7 @@ void riscos_gl_stats_swap(uint64_t us)
     }
     memset(pass_draws, 0, sizeof pass_draws); wviews = riscos_gl_views;
     allocs_report(wf);
+    syncs_report(wf);
     {
       /* openQ4$ProfFreezeFps n: stop openQ4$Profile's sampling once 5 s run at n fps or more (to
          profile a slow stretch that later speeds up, such as the main menu's first seconds) */
@@ -281,7 +361,7 @@ static void h_ClientActiveTexture(unsigned u)
   r_ClientActiveTexture(u);
 }
 void __real_glPopAttrib(void);
-void __wrap_glPopAttrib(void) { active_unit = 0; __real_glPopAttrib(); }
+void __wrap_glPopAttrib(void) { active_unit = 0; scissor_on = -1; __real_glPopAttrib(); }
 void __real_glPopClientAttrib(void);
 void __wrap_glPopClientAttrib(void) { client_unit = 0; __real_glPopClientAttrib(); }
 static int is(const char *n, const char *base);
@@ -340,6 +420,18 @@ void *riscos_gl_hook(const char *n, void *real)
   H("glFenceSync", r_FenceSync, h_FenceSync)
   H("glDrawRangeElements", r_DrawRangeElements, h_DrawRangeElements)
 #undef H
+#define HS(base, var, hook) if (is(n, base)) { var = (void *)real; return (void *)hook; }
+  HS("glGetUniformLocation", *(void **)&r_GetUniformLocation, h_GetUniformLocation)
+  HS("glCheckFramebufferStatus", *(void **)&r_CheckFramebufferStatus, h_CheckFramebufferStatus)
+  HS("glGetProgramiv", *(void **)&r_GetProgramiv, h_GetProgramiv)
+  HS("glGetShaderiv", *(void **)&r_GetShaderiv, h_GetShaderiv)
+  HS("glGetObjectParameteriv", *(void **)&r_GetObjectParameteriv, h_GetObjectParameteriv)
+  HS("glGetQueryiv", *(void **)&r_GetQueryiv, h_GetQueryiv)
+  HS("glGetBufferParameteriv", *(void **)&r_GetBufferParameteriv, h_GetBufferParameteriv)
+  HS("glUnmapBuffer", *(void **)&r_UnmapBuffer, h_UnmapBuffer)
+  HS("glIsProgram", *(void **)&r_IsProgram, h_IsProgram)
+  HS("glGetProgramivARB", *(void **)&r_GetProgramivARB, h_GetProgramivARB)
+#undef HS
   return real;
 }
 

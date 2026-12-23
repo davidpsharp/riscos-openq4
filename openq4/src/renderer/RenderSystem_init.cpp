@@ -2523,10 +2523,22 @@ void R_InitOpenGL( void ) {
 GL_CheckErrors
 ==================
 */
+#ifdef __riscos__
+extern "C" int riscos_mwc_gl_thread( void ); // riscos/compat/riscos_mwc.c
+#endif
 void GL_CheckErrors( void ) {
     int		err;
     char	s[64];
 	int		i;
+
+#ifdef __riscos__
+	// RISC OS port: with Mesa's GL thread (V3DM$GLThread, on an MWC worker core) every glGetError
+	// makes the game's thread wait for all the GL work queued so far (6-7 ms a frame in a fight).
+	// Errors are ignored by default (r_ignoreGLErrors 1), so then they aren't asked for at all.
+	if ( riscos_mwc_gl_thread() && r_ignoreGLErrors.GetBool() ) {
+		return;
+	}
+#endif
 
 	R_GLDebugOutput_FlushMessages();
 

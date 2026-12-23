@@ -34,6 +34,14 @@ If you have questions concerning this license or the applicable additional terms
 #if defined(USE_DOOMCLASSIC)
 	#include "../../../doomclassic/doom/i_sound.h"
 #endif
+#ifdef __riscos__
+// RISC OS port: OpenAL's mixing on an MWC worker core (riscos/compat/riscos_mixer.c)
+extern "C" int riscos_mixer_wanted( void );
+extern "C" int riscos_mixer_open_output( int *rate );
+extern "C" int riscos_mixer_start( void ( *render )( void *device, void *buffer, int frames ), void *device );
+extern "C" void riscos_mixer_stop( void );
+static bool riscosMixerActive = false;
+#endif
 
 idCVar s_showLevelMeter( "s_showLevelMeter", "0", CVAR_BOOL, "Show VU meter" );
 idCVar s_meterTopTime( "s_meterTopTime", "1000", CVAR_INTEGER | CVAR_ARCHIVE, "How long (in milliseconds) peaks are displayed on the VU meter" );
@@ -1757,6 +1765,27 @@ void idSoundHardware_OpenAL::Init()
 	}
 
 	const idStr requestedDeviceName = NormalizeRequestedDeviceName( s_deviceName.GetString() );
+#ifdef __riscos__
+	// RISC OS port: with MWC, OpenAL mixes into a loopback device on a thread of the port's own
+	// that writes /dev/dsp only when there's room and sleeps otherwise, on a worker core with
+	// MWC (riscos_mixer.c). openQ4$Mixer 0 or no loopback extension: OpenAL's own playback
+	// device through SDL, as before.
+	riscos_mixer_stop();
+	if( riscosMixerActive )
+	{
+		riscosMixerActive = false;
+		EndLoopback();
+	}
+	if( !loopbackRequested && riscos_mixer_wanted() && LoopbackAvailable() )
+	{
+		int rate = 44100;
+		if( riscos_mixer_open_output( &rate ) == 0 )
+		{
+			RequestLoopback( rate, 2, false );
+			riscosMixerActive = true;
+		}
+	}
+#endif
 	if( loopbackRequested )
 	{
 		openalDevice = OpenLoopbackDevice( openalContext );
@@ -1843,6 +1872,24 @@ void idSoundHardware_OpenAL::Init()
 		return;
 	}
 
+#ifdef __riscos__
+	if( riscosMixerActive )
+	{
+		if( loopbackOpen && riscos_mixer_start( reinterpret_cast<void ( * )( void *, void *, int )>( qalcRenderSamplesSOFT ), openalDevice ) == 0 )
+		{
+			common->Printf( "Sound: OpenAL mixes on the port's own thread (riscos_mixer.c)\n" );
+		}
+		else
+		{
+			// no thread or no loopback device: play through OpenAL's own device next time
+			common->Warning( "Sound: the port's mixer didn't start; restarting sound on OpenAL's own device" );
+			riscos_mixer_stop();
+			riscosMixerActive = false;
+			EndLoopback();
+			soundSystemLocal.SetNeedsRestart();
+		}
+	}
+#endif
 	// A restart or a device retry must retain an outstanding app suspension.
 	SetDevicePaused( devicePauseRequested );
 	if( !quietRetry && !loopbackOpen )
@@ -2330,6 +2377,10 @@ idSoundHardware_OpenAL::Shutdown
 */
 void idSoundHardware_OpenAL::Shutdown()
 {
+#ifdef __riscos__
+	// the mixer thread renders from the device: stop it before anything is destroyed
+	riscos_mixer_stop();
+#endif
 	// Closing a paused device releases it; never reuse its extension pointer.
 	deviceResume = NULL;
 	SoundVoiceChat_Shutdown();

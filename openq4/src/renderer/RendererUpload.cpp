@@ -9,6 +9,12 @@
 #include <atomic>
 #include <limits>
 
+#ifdef __riscos__
+idCVar r_riscosUploadSubData( "r_riscosUploadSubData", "-1", CVAR_RENDERER | CVAR_INTEGER | CVAR_INIT,
+	"RISC OS: stream vertex data with glBufferSubData, which Mesa's GL thread queues, not glMapBufferRange (-1: when V3DM$GLThread is set, 0: never, 1: always)", -1, 1 );
+extern "C" int riscos_mwc_gl_thread( void ); // riscos/compat/riscos_mwc.c
+#endif
+
 static const int RENDERER_UPLOAD_MIN_FRAME_BUFFERS = 3;
 static const int RENDERER_UPLOAD_MIN_MEGS = 1;
 static const int RENDERER_UPLOAD_MAX_MEGS = 128;
@@ -388,7 +394,23 @@ void idUploadManager::Init( const renderBackendCaps_t &caps ) {
 	// Persistent mappings reuse the same storage.  Without a complete fence
 	// contract the CPU can overwrite bytes that the GPU is still consuming.
 	const bool usePersistent = lowOverheadPersistentDefault && syncAvailable && caps.hasBufferStorage && caps.hasMapBufferRange && glBufferStorage != NULL && glMapBufferRange != NULL;
-	const bool useMapRange = caps.hasMapBufferRange && glMapBufferRange != NULL;
+	bool useMapRange = caps.hasMapBufferRange && glMapBufferRange != NULL;
+#ifdef __riscos__
+	// RISC OS port: Mesa's GL thread (V3DM$GLThread, a second core with MWC) can't queue a
+	// glMapBufferRange: each made the game's thread run the queued calls itself (30-45 a frame),
+	// so streaming goes through glBufferSubData, which it queues. r_riscosUploadSubData -1: when
+	// V3DM$GLThread is set; 0 never; 1 always.
+	{
+		int subData = r_riscosUploadSubData.GetInteger();
+		if ( subData < 0 ) {
+			subData = riscos_mwc_gl_thread();
+		}
+		if ( subData ) {
+			useMapRange = false;
+		}
+		common->Printf( "Renderer upload manager: %s\n", subData ? "glBufferSubData (r_riscosUploadSubData)" : "map-range where the driver has it" );
+	}
+#endif
 	const int ringMegs = idMath::ClampInt( RENDERER_UPLOAD_MIN_MEGS, RENDERER_UPLOAD_MAX_MEGS, storage.requestedMegs );
 	const int ringBytes = ringMegs * 1024 * 1024;
 	frameBufferCount = idMath::ClampInt( RENDERER_UPLOAD_MIN_FRAME_BUFFERS, RENDERER_UPLOAD_MAX_FRAME_BUFFERS, storage.requestedBuffers );

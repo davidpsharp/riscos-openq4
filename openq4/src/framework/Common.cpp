@@ -843,6 +843,9 @@ int				time_backend;			// renderSystem backend time
 static int		riscos_timeSession, riscos_timeUpdateScreen;	// com_speeds: session->Frame, UpdateScreen
 extern "C" unsigned int riscos_clock_calls( void );	// riscos/compat/riscos_runtime.c (diagnostic)
 extern "C" double riscos_clock_cost_us( void );
+extern "C" int riscos_mwc_workers( void );	// riscos/compat/riscos_mwc.c
+extern "C" const char *riscos_mwc_description( void );
+extern "C" int riscos_mwc_threads( int on );
 void riscos_unzip_stats( void );	// framework/Unzip.cpp (diagnostic)
 #endif
 
@@ -8089,9 +8092,30 @@ void idCommonLocal::Init( int argc, const char **argv, const char *cmdline ) {
 		jobConfig.workerThreads = jobConfig.synchronous ? 0 :
 			idJobSystem::ResolveWorkerThreadCount( jobs_numThreads.GetInteger() );
 		jobConfig.maxQueuedLists = static_cast<std::size_t>( jobs_queueCapacity.GetInteger() );
+#ifdef __riscos__
+		// RISC OS port: with MWC (a Pi's other cores) and openQ4$MWCJobs 1, the job system runs
+		// threaded, a worker for each worker core (jobs_numThreads to choose). Off by default:
+		// in a fight it gained nothing (sound decodes, HUD raster) and loading was a little slower
+		// (the workers' heap growth goes to core 0). Without MWC, inline as before.
+		bool riscosMwcJobs = false;
+		Printf( "%s\n", riscos_mwc_description() );
+		if ( riscos_mwc_workers() > 0 && !jobs_deterministic.GetBool() ) {
+			const char *mwcJobs = getenv( "openQ4$MWCJobs" );
+			if ( mwcJobs != NULL && strcmp( mwcJobs, "1" ) == 0 ) {
+				jobConfig.synchronous = false;
+				jobConfig.workerThreads = jobs_numThreads.GetInteger() > 0 ? jobs_numThreads.GetInteger() : riscos_mwc_workers();
+				riscosMwcJobs = riscos_mwc_threads( 1 ) == 0;
+			}
+		}
+#endif
 		if ( !jobSystem.Initialize( jobConfig ) ) {
 			FatalError( "Failed to initialize the portable job system" );
 		}
+#ifdef __riscos__
+		if ( riscosMwcJobs ) {
+			riscos_mwc_threads( 0 );
+		}
+#endif
 		Printf( "Job system initialized: mode=%s workers=%u queueCapacity=%d (jobs_enable=%d deterministic=%d)\n",
 			jobSystem.IsSynchronous() ? "synchronous" : "threaded",
 			jobSystem.GetWorkerThreadCount(),
