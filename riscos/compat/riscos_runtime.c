@@ -42,7 +42,7 @@ double riscos_clock_cost_us(void)
 
 int riscos_clock_gettime(clockid_t clk, struct timespec *ts)
 {
-	unsigned int cs1, cs2, count;
+	unsigned int cs1, count;
 	unsigned long long us;
 	riscosClockCalls++;
 	if (clk != CLOCK_MONOTONIC)
@@ -55,16 +55,24 @@ int riscos_clock_gettime(clockid_t clk, struct timespec *ts)
 			counterPeriod = 0;
 		}
 	}
-	do {
-		_swix(OS_ReadMonotonicTime, _OUT(0), &cs1);
-		count = 0;
-		if (counterPeriod)
-			_swix(OS_Hardware, _IN(0)|_INR(8,9)|_OUT(0), 0, 0, 21, &count);
-		_swix(OS_ReadMonotonicTime, _OUT(0), &cs2);
-	} while (cs1 != cs2);
+	/* One centisecond read and one counter read, no loop (riscos-quake3's clock, 2026-12-23):
+	   a tick between the two gives a time up to a centisecond early, and the clamp below turns
+	   that into a short pause rather than a step back. RoMac's counter can also restart before
+	   the centisecond count goes up; the clamp covers that too. Each SWI is a trap on RISC OS
+	   on Linux. */
+	_swix(OS_ReadMonotonicTime, _OUT(0), &cs1);
+	count = 0;
+	if (counterPeriod)
+		_swix(OS_Hardware, _IN(0)|_INR(8,9)|_OUT(0), 0, 0, 21, &count);
 	us = (unsigned long long)cs1 * 10000;
 	if (counterPeriod && count <= counterPeriod)
 		us += (unsigned long long)(counterPeriod - count) * 1000000 / counterRate;
+	{
+		static unsigned long long last;
+		if (us < last)
+			us = last;
+		last = us;
+	}
 	ts->tv_sec = (time_t)(us / 1000000);
 	ts->tv_nsec = (long)(us % 1000000) * 1000;
 	return 0;

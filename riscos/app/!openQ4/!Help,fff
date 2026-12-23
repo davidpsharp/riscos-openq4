@@ -16,6 +16,13 @@ Multiplayer: a server with openQ4's bots plays at about 20 frames a second on a 
 machines can join it over the network.
 A map takes about 1.5 minutes to load on a Pi 4, longer the first time (it makes its caches).
 
+More cores: with Andy Youll's MWC module loaded (MultiWorkerCores, from his GitHub), openQ4
+draws through Mesa's GL thread on another core of the Pi and mixes its sound on another: a big
+fight on a Pi 4 runs at about 32 frames a second instead of 23. Loading takes a little longer
+with it (about 20 s more). MWC makes this faster, but it isn't needed. Don't load any other
+multicore module at the same time: the machine will crash. To leave the other cores alone with
+MWC loaded, *Set openQ4$MWC 0 before starting it.
+
 On a Pi 4 these limits come from !openQ4.baseoq4.openq4_riscos_pi,
 which is applied after your saved settings each time it starts, so changing those in the game's
 menus doesn't last. To choose them yourself, *Set openQ4$Machine none before starting it.

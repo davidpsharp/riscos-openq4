@@ -116,7 +116,14 @@ int riscos_mixer_start(riscos_mix_render_t fn, void *device)
 	stopping = 0;
 	written = sleeps = shortWrites = 0;
 	pthread_attr_init(&attr);
-	onWorker = riscos_mwc_workers() > 0 && pthread_attr_setmwc_np != NULL && pthread_attr_setmwc_np(&attr, 1) == 0;
+	{
+		/* on a worker core unless openQ4$MWCMixer is 0: its DigitalRenderer SWIs go back to core 0
+		   (and wait there behind it, up to 1.7 s while loading, harmlessly with 8 fragments
+		   queued), but on core 0 the fight was ~1 fps slower */
+		const char *v = getenv("openQ4$MWCMixer");
+		int want = !(v && strcmp(v, "0") == 0);
+		onWorker = want && riscos_mwc_workers() > 0 && pthread_attr_setmwc_np != NULL && pthread_attr_setmwc_np(&attr, 1) == 0;
+	}
 	made = pthread_create(&mixer, &attr, mixer_main, NULL) == 0;
 	pthread_attr_destroy(&attr);
 	if (!made) {
