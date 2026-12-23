@@ -526,6 +526,39 @@ void *__wrap__Znaj(size_t size)
   return __real__Znaj(size);
 }
 
+/* Read buffers. UnixLib 5.0.3.13 and later (its P34) gives file streams 64 KB buffers and fills
+   the whole buffer on a small fread. openQ4 reads its paks in 4 KB blocks at scattered places,
+   seeking before each, so every block read 64 KB from the SD card: loading the bigfight save
+   on a Pi 4 took 112 s against 85 s with 4 KB buffers (98 s in 0.1.41). Streams opened for
+   reading only get BUFSIZ (4 KB) buffers again; written files keep the larger ones. Set
+   UnixLib$StdioBuf to choose a size yourself, or openQ4$ReadBuf 0 to leave UnixLib's. */
+extern FILE *__real_fopen(const char *, const char *);
+extern FILE *__real_fopen64(const char *, const char *);
+static int riscos_readbuf_size(void)
+{
+  static int size = -1;
+  if (size < 0) {
+    const char *off = getenv("openQ4$ReadBuf");
+    const char *own = getenv("UnixLib$StdioBuf");
+    size = (off && off[0] == '0') || (own && *own) ? 0 : BUFSIZ;
+  }
+  return size;
+}
+static FILE *riscos_readbuf(FILE *f, const char *mode)
+{
+  if (f && mode && mode[0] == 'r' && !strchr(mode, '+') && riscos_readbuf_size() > 0)
+    setvbuf(f, NULL, _IOFBF, (size_t)riscos_readbuf_size());
+  return f;
+}
+FILE *__wrap_fopen(const char *name, const char *mode)
+{
+  return riscos_readbuf(__real_fopen(name, mode), mode);
+}
+FILE *__wrap_fopen64(const char *name, const char *mode)
+{
+  return riscos_readbuf(__real_fopen64(name, mode), mode);
+}
+
 /* Profiling (after riscos-flycast's rocheck.cpp): with openQ4$Profile set to a file name, sample
    the interrupted PC and R12 at each of UnixLib's scheduler callbacks (about 30 a second) into a
    ring of the last 2048 samples (about 68 s), written at exit as little-endian (R12, PC) word pairs (R12 names the SWI

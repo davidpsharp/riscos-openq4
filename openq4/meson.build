@@ -3026,7 +3026,7 @@ if is_riscos
   # UnixLib has no stack protector and the loader no RELRO or PIE.
   # RISC OS port: std::thread::hardware_concurrency reports 1 (riscos_runtime.c): one core, and
   # UnixLib's own answer made openQ4 start dozens of worker threads.
-  engine_link_args += ['-rdynamic', '-Wl,-rpath-link=/opt/riscos-crossdev/toolchain/env/arm-riscos-gnueabihf/lib/mixed-stubs', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=glReadPixels,--wrap=glCopyTexSubImage2D,--wrap=glCopyTexImage2D,--wrap=glFinish,--wrap=glFlush,--wrap=glDrawElements,--wrap=glDrawArrays,--wrap=glTexImage2D,--wrap=glTexSubImage2D,--wrap=glClear,--wrap=_kernel_osbyte,--wrap=glPopAttrib,--wrap=glPopClientAttrib,--wrap=glGetError,--wrap=glGetIntegerv,--wrap=glGetFloatv,--wrap=glGetBooleanv,--wrap=glIsEnabled,--wrap=glEnable,--wrap=glDisable,--wrap=glGetTexLevelParameteriv', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj']
+  engine_link_args += ['-rdynamic', '-Wl,-rpath-link=/opt/riscos-crossdev/toolchain/env/arm-riscos-gnueabihf/lib/mixed-stubs', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=glReadPixels,--wrap=glCopyTexSubImage2D,--wrap=glCopyTexImage2D,--wrap=glFinish,--wrap=glFlush,--wrap=glDrawElements,--wrap=glDrawArrays,--wrap=glTexImage2D,--wrap=glTexSubImage2D,--wrap=glClear,--wrap=_kernel_osbyte,--wrap=glPopAttrib,--wrap=glPopClientAttrib,--wrap=glGetError,--wrap=glGetIntegerv,--wrap=glGetFloatv,--wrap=glGetBooleanv,--wrap=glIsEnabled,--wrap=glEnable,--wrap=glDisable,--wrap=glGetTexLevelParameteriv', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj', '-Wl,--wrap=fopen,--wrap=fopen64']
 elif host_system == 'linux' or host_system == 'android'
   linux_compile_hardening_args = []
   foreach hardening_arg : ['-fstack-protector-strong', '-D_FORTIFY_SOURCE=2']
@@ -4010,6 +4010,24 @@ if build_engine and is_riscos
     cpp_args: client_engine_cpp_args + ['-mfpu=neon'],
     install: false,
   )
+  # RISC OS port: UnixLib 5.0.3.16's pthread_exit with the fix for a pthread_join that
+  # hangs when the thread it joins is ending (adyoull/riscos-unixlib#7; hit with threads
+  # on MWC's worker cores). It replaces the library's own (the only symbol in its exit.o).
+  # Built only with a UnixLib that has MWC (crossdev 1.18); drop it once UnixLib has the fix.
+  riscos_unixlib_fix = []
+  if meson.get_compiler('c').has_header_symbol('pthread.h', 'pthread_attr_setmwc_np',
+                                              args: ['-D_GNU_SOURCE'])
+    riscos_unixlib_fix = [static_library(
+      'openq4_riscos_unixlib_fix',
+      meson.project_source_root() / '../riscos/compat/unixlib/pthread_exit.c',
+      include_directories: include_directories('../riscos/compat/unixlib/incl-local'),
+      c_args: ['-std=gnu99', '-D_GNU_SOURCE', '-D__GNU_LIBRARY__', '-w'],
+      install: false,
+    )]
+    # -rdynamic makes gcc link all of libunixlib.a (--whole-archive, for the shared
+    # libraries), so its exit.o comes in too: the first definition, ours, is kept.
+    engine_link_args += ['-Wl,--allow-multiple-definition']
+  endif
   # RISC OS port: one static ELF holding the engine, the GL renderer and the game
   # (riscos/link-game.sh); riscos/compat/aeabi.c supplies clang's EABI memory helpers.
   executable(
@@ -4019,7 +4037,7 @@ if build_engine and is_riscos
     meson.project_source_root() / '../riscos/compat/riscos_mwc.c',
     meson.project_source_root() / '../riscos/compat/riscos_mixer.c',
     meson.project_source_root() / '../riscos/compat/riscos_glstats.c',
-    link_whole: [riscos_client_library, game_module_target, riscos_neon_library],
+    link_whole: [riscos_client_library, game_module_target, riscos_neon_library] + riscos_unixlib_fix,
     link_with: client_link_with,
     dependencies: client_deps,
     link_args: engine_link_args,
