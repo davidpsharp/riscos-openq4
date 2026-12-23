@@ -1,12 +1,13 @@
 /* RISC OS port, copyright David Sharp 2026.
    libbench: times the C library calls openQ4's level loading leans on, to compare two UnixLib
    versions (built once with each toolchain, run on the same machine).
-   Usage: libbench [file to read [mwc]]   (a big file, e.g. a pak; reads are skipped without one) */
+   Usage: libbench [file to read [mwc [swi]]]   (a big file, e.g. a pak; reads are skipped without one) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <pthread.h>
+#include <kernel.h>
 extern int pthread_attr_setmwc_np(pthread_attr_t *, int) __attribute__((weak));
 
 static double now(void)
@@ -28,12 +29,19 @@ static void report(const char *what, double t, long n)
 	fflush(stdout);
 }
 
+static int worker_swi;	/* the worker makes a SWI (forwarded to core 0 under MWC) each wake */
 static void *idle_thread(void *arg)
 {
 	(void)arg;
 	for (;;) {
 		struct timespec t = { 0, 4000000 };
 		nanosleep(&t, NULL);
+		if (worker_swi) {
+			char v[16];
+			_kernel_swi_regs r;
+			r.r[0] = (int)"Sys$Year"; r.r[1] = (int)v; r.r[2] = sizeof v; r.r[3] = 0; r.r[4] = 0;
+			_kernel_swi(0x23 /* OS_ReadVarVal */, &r, &r);
+		}
 	}
 	return NULL;
 }
@@ -42,6 +50,10 @@ static void run(const char *file)
 {
 	double t;
 	long i, n;
+
+	n = 50000000; t = now();
+	{ volatile unsigned h = 1; for (i = 0; i < n; i++) h = h * 2654435761u + (unsigned)i; }
+	report("pure computation (hash step)", now() - t, n);
 
 	n = 2000000; t = now();
 	for (i = 0; i < n; i++) { int k = next() & 4095; free(ptrs[k]); ptrs[k] = malloc(16 + (next() & 1023)); }
@@ -112,10 +124,11 @@ int main(int argc, char **argv)
 		const char *lvl = getenv("MWC$Level");
 		int aux = 0;
 		pthread_attr_init(&a);
+		worker_swi = argc > 3;
 		if (argc > 2 && lvl && *lvl && pthread_attr_setmwc_np && pthread_attr_setmwc_np(&a, 1) == 0)
 			aux = 1;
 		pthread_create(&th, &a, idle_thread, NULL);
-		printf("libbench: with a second thread waking every 4 ms (like a sound mixer), %s\n",
+		printf("libbench: with a second thread waking every 4 ms (like a sound mixer)%s, %s\n", worker_swi ? " making a SWI each time" : "",
 		       aux ? "on an MWC worker core" : "on this core");
 	}
 	run(argc > 1 ? argv[1] : NULL);
