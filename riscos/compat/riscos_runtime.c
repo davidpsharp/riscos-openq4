@@ -546,8 +546,12 @@ static int riscos_readbuf_size(void)
 }
 static FILE *riscos_readbuf(FILE *f, const char *mode)
 {
-  if (f && mode && mode[0] == 'r' && !strchr(mode, '+') && riscos_readbuf_size() > 0)
+  /* _IONBF first: UnixLib's setvbuf(_IOFBF) mallocs a new buffer without freeing the old one,
+     so without it each open leaked 64 KB and a Pi ran out of heap on the 4th map (0.1.42). */
+  if (f && mode && mode[0] == 'r' && !strchr(mode, '+') && riscos_readbuf_size() > 0) {
+    setvbuf(f, NULL, _IONBF, 0);
     setvbuf(f, NULL, _IOFBF, (size_t)riscos_readbuf_size());
+  }
   return f;
 }
 FILE *__wrap_fopen(const char *name, const char *mode)

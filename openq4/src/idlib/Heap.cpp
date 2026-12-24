@@ -65,7 +65,12 @@ void *local_malloc(size_t size)
 	#else
 		void *addr = malloc(size);
 		if( !addr && size ) {
+#ifdef __riscos__
+			// RISC OS port: say how much, to tell fragmentation from a real shortage
+			common->FatalError( "Out of memory (malloc of %u bytes)", (unsigned)size );
+#else
 			common->FatalError( "Out of memory" );
+#endif
 		}
 		return( addr );
 	#endif  // RV_UNIFIED_ALLOCATOR
