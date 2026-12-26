@@ -847,3 +847,13 @@ void riscos_disc_keepawake(void)
   _kernel_swi(0x0C /* OS_GBPB 3: read at a given place */, &r, &r);
 #undef handle
 }
+
+/* malloc's threshold for UnixLib's own mmap area (5.0.3.13 and later: blocks of 64 KB or more
+   come from it). Test switch: openQ4$MMapThreshold <KB> sets it at start-up; unset, UnixLib's. */
+#include <malloc.h>
+__attribute__((constructor)) static void riscos_mmap_threshold(void)
+{
+  const char *v = getenv("openQ4$MMapThreshold");
+  if (v && *v)
+    mallopt(M_MMAP_THRESHOLD, atoi(v) * 1024);
+}
