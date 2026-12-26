@@ -31,8 +31,13 @@ extern int pthread_attr_setmwc_np(pthread_attr_t *attr, int on) __attribute__((w
 
 typedef void (*riscos_mix_render_t)(void *device, void *buffer, int frames);
 
-#define RISCOS_MIX_FRAMES 512    /* frames a fragment: one DigitalRenderer buffer */
-#define RISCOS_MIX_FRAGMENTS 8   /* fragments queued: 93 ms at 44.1 kHz */
+/* 4 KB fragments: SharedSoundBuffer (RISC OS on Linux, RoMac) queues only two blocks of a stream
+   opened with 2 KB ones, while UnixLib's /dev/dsp counts room for all it asked for, so with
+   (8 << 16) | 11 every write found no room and polled: ~17,000 SWIs a second, on an MWC worker
+   each a trip to core 0 (q4bench 47 -> 21 fps; found by rol-run, 0.1.43). */
+#define RISCOS_MIX_FRAMES 1024   /* frames a fragment: 4096 bytes */
+#define RISCOS_MIX_FRAGMENTS 4   /* fragments queued: 93 ms at 44.1 kHz */
+#define RISCOS_MIX_FRAG_LOG2 12  /* log2 of a fragment's bytes */
 #define RISCOS_MIX_SLEEP_MS 4
 
 static int dsp = -1;
@@ -90,7 +95,7 @@ int riscos_mixer_wanted(void)
 int riscos_mixer_open_output(int *rate)
 {
 	int fmt = AFMT_S16_LE, ch = 2, speed = *rate;
-	int frag = (RISCOS_MIX_FRAGMENTS << 16) | 11; /* fragments of 2^11 = 2048 bytes = 512 frames */
+	int frag = (RISCOS_MIX_FRAGMENTS << 16) | RISCOS_MIX_FRAG_LOG2; /* fragments of 4096 bytes = 1024 frames */
 	dsp = open("/dev/dsp", O_WRONLY);
 	if (dsp < 0)
 		return -1;
@@ -118,7 +123,7 @@ int riscos_mixer_start(riscos_mix_render_t fn, void *device)
 	pthread_attr_init(&attr);
 	{
 		/* on a worker core unless openQ4$MWCMixer is 0: its DigitalRenderer SWIs go back to core 0
-		   (and wait there behind it, up to 1.7 s while loading, harmlessly with 8 fragments
+		   (and wait there behind it, up to 1.7 s while loading, harmlessly with 4 fragments
 		   queued), but on core 0 the fight was ~1 fps slower */
 		const char *v = getenv("openQ4$MWCMixer");
 		int want = !(v && strcmp(v, "0") == 0);

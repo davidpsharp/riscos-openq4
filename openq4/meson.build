@@ -3026,7 +3026,7 @@ if is_riscos
   # UnixLib has no stack protector and the loader no RELRO or PIE.
   # RISC OS port: std::thread::hardware_concurrency reports 1 (riscos_runtime.c): one core, and
   # UnixLib's own answer made openQ4 start dozens of worker threads.
-  engine_link_args += ['-rdynamic', '-Wl,-rpath-link=/opt/riscos-crossdev/toolchain/env/arm-riscos-gnueabihf/lib/mixed-stubs', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=glReadPixels,--wrap=glCopyTexSubImage2D,--wrap=glCopyTexImage2D,--wrap=glFinish,--wrap=glFlush,--wrap=glDrawElements,--wrap=glDrawArrays,--wrap=glTexImage2D,--wrap=glTexSubImage2D,--wrap=glClear,--wrap=_kernel_osbyte,--wrap=glPopAttrib,--wrap=glPopClientAttrib,--wrap=glGetError,--wrap=glGetIntegerv,--wrap=glGetFloatv,--wrap=glGetBooleanv,--wrap=glIsEnabled,--wrap=glEnable,--wrap=glDisable,--wrap=glGetTexLevelParameteriv', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj', '-Wl,--wrap=fopen,--wrap=fopen64']
+  engine_link_args += ['-rdynamic', '-Wl,-rpath-link=/opt/riscos-crossdev/toolchain/env/arm-riscos-gnueabihf/lib/mixed-stubs', '-Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv', '-Wl,--wrap=glGetString', '-Wl,--wrap=glReadPixels,--wrap=glCopyTexSubImage2D,--wrap=glCopyTexImage2D,--wrap=glFinish,--wrap=glFlush,--wrap=glDrawElements,--wrap=glDrawArrays,--wrap=glTexImage2D,--wrap=glTexSubImage2D,--wrap=glClear,--wrap=_kernel_osbyte,--wrap=glPopAttrib,--wrap=glPopClientAttrib,--wrap=glGetError,--wrap=glGetIntegerv,--wrap=glGetFloatv,--wrap=glGetBooleanv,--wrap=glIsEnabled,--wrap=glEnable,--wrap=glDisable,--wrap=glGetTexLevelParameteriv,--wrap=glEnableClientState,--wrap=glDisableClientState,--wrap=glVertexPointer,--wrap=glNormalPointer,--wrap=glColorPointer,--wrap=glTexCoordPointer', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=_Znwj,--wrap=_Znaj', '-Wl,--wrap=fopen,--wrap=fopen64']
 elif host_system == 'linux' or host_system == 'android'
   linux_compile_hardening_args = []
   foreach hardening_arg : ['-fstack-protector-strong', '-D_FORTIFY_SOURCE=2']
@@ -4019,6 +4019,7 @@ if build_engine and is_riscos
     meson.project_source_root() / '../riscos/compat/riscos_mwc.c',
     meson.project_source_root() / '../riscos/compat/riscos_mixer.c',
     meson.project_source_root() / '../riscos/compat/riscos_glstats.c',
+    meson.project_source_root() / '../riscos/compat/riscos_glarrays.c',
     link_whole: [riscos_client_library, game_module_target, riscos_neon_library],
     link_with: client_link_with,
     dependencies: client_deps,

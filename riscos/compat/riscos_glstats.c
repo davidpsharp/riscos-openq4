@@ -273,9 +273,24 @@ void __wrap_glFinish(void) { TIMED(S_Finish, __real_glFinish()); }
 void __real_glFlush(void);
 void __wrap_glFlush(void) { TIMED(S_Flush, __real_glFlush()); }
 void __real_glDrawElements(unsigned, int, unsigned, const void *);
-void __wrap_glDrawElements(unsigned m, int c, unsigned t, const void *i) { COUNT_PASS(); TIMED(S_DrawElements, __real_glDrawElements(m, c, t, i)); }
+extern int riscos_glarrays_on(void);
+extern unsigned riscos_glarrays_check(void *caller, int count, unsigned type, const void *indices);
+extern void riscos_glarrays_after(unsigned off);
+extern void riscos_glarrays_pop(void);
+extern void *riscos_glarrays_hook(const char *n, void *real);
+void __wrap_glDrawElements(unsigned m, int c, unsigned t, const void *i)
+{
+  unsigned off = riscos_glarrays_on() ? riscos_glarrays_check(__builtin_return_address(0), c, t, i) : 0;
+  COUNT_PASS(); TIMED(S_DrawElements, __real_glDrawElements(m, c, t, i));
+  if (off) riscos_glarrays_after(off);
+}
 void __real_glDrawArrays(unsigned, int, int);
-void __wrap_glDrawArrays(unsigned m, int f, int c) { COUNT_PASS(); TIMED(S_DrawArrays, __real_glDrawArrays(m, f, c)); }
+void __wrap_glDrawArrays(unsigned m, int f, int c)
+{
+  unsigned off = riscos_glarrays_on() ? riscos_glarrays_check(__builtin_return_address(0), f + c, 0, NULL) : 0;
+  COUNT_PASS(); TIMED(S_DrawArrays, __real_glDrawArrays(m, f, c));
+  if (off) riscos_glarrays_after(off);
+}
 void __real_glTexImage2D(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);
 void __wrap_glTexImage2D(unsigned a, int b, int c, int d, int e, int f, unsigned g, unsigned h, const void *p)
 {
@@ -363,7 +378,7 @@ static void h_ClientActiveTexture(unsigned u)
 void __real_glPopAttrib(void);
 void __wrap_glPopAttrib(void) { active_unit = 0; scissor_on = -1; __real_glPopAttrib(); }
 void __real_glPopClientAttrib(void);
-void __wrap_glPopClientAttrib(void) { client_unit = 0; __real_glPopClientAttrib(); }
+void __wrap_glPopClientAttrib(void) { client_unit = 0; if (riscos_glarrays_on()) riscos_glarrays_pop(); __real_glPopClientAttrib(); }
 static int is(const char *n, const char *base);
 
 /* On a Pi 4, Mesa's binner memory (tile_alloc) capped at 512 KB, Mesa's own figure, rather than
@@ -401,6 +416,16 @@ void *riscos_gl_hook(const char *n, void *real)
     filter = !(v && v[0] == '0');
   }
   active_unit = client_unit = 0;
+  {
+    /* the vertex array trackers first (riscos_glarrays.c); the client unit's and glDrawRangeElements'
+       stand-ins go on to the filter and the statistics */
+    void *ar = riscos_glarrays_hook(n, real);
+    if (ar != real) {
+      if (!is(n, "glClientActiveTexture") && !is(n, "glDrawRangeElements"))
+        return ar;
+      real = ar;
+    }
+  }
   if (real && n && filter) {
     if (is(n, "glActiveTexture")) { r_ActiveTexture = (void (*)(unsigned))real; return (void *)h_ActiveTexture; }
     if (is(n, "glClientActiveTexture")) { r_ClientActiveTexture = (void (*)(unsigned))real; return (void *)h_ClientActiveTexture; }

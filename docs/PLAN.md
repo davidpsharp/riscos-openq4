@@ -603,9 +603,12 @@ com_speeds on RISC OS also prints ss (session->Frame), us (UpdateScreen) and gd 
   with MWC (GL thread and mixer on workers) 30.8-34.3. KB: lessons/2026-12-23-mwc-multicore-in-a-game.md.
 - Switches: openQ4$MWC 0 (no worker threads), openQ4$MWCGL 0 (no Mesa GL thread), openQ4$MWCMixer 0
   (mixer on core 0), openQ4$Mixer 0 (SDL audio as before), openQ4$MWCJobs 1 (job system on workers).
-- Open: loading is slower (1.18 alone: map ready 98 -> 115 s; with MWC threads 134 s, start 25 -> 35 s);
-  openQ4$Profile records nothing with the 1.18 UnixLib (its callback hook needs updating); the
-  UnixLib crash when a core-0 thread ends beside MWC threads (stale context in
-  __pthread_yield_return) is avoided, not fixed: tell Andy (via David). RoMac/RoWin: the Linux MWC
-  module won't load (RoMac engine needs Linux threads; rol-run's work).
-- Not released yet: needs the toolchain move (release.sh image) and David's call on the load cost.
+- Since then (0.1.42-0.1.44): loading fixed by 4 KB read buffers for read-only streams (bigfight load
+  112 -> 86 s; 0.1.42's leak of 64 KB per open fixed in 0.1.43); the UnixLib crash/hang when a thread
+  ends beside MWC threads fixed upstream (riscos-unixlib#7, P178 in 5.0.3.17; crossdev 1.19 from 0.1.43);
+  0.1.44: 4 KB sound fragments (2 KB ones made the mixer poll SharedSoundBuffer: with MWC on RISC OS on
+  Linux 47 -> 21 fps, found by rol-run). Pi 4 bigfight with sound: MWC 1.21 33.0 fps, without 23.1.
+- Open: loading still ~15 s longer with MWC loaded (!Help says so); openQ4$Profile with the newer
+  UnixLib not re-checked; RoMac/RoWin: MWC needs rol-run's private multicore engine and ROM 5.31-34+,
+  and gains nothing there (GL runs in a separate host process). Released to octagon only (0.1.42+).
+- RoMac: 0.1.43 ~5% slower than 0.1.41 in q4bench without sound (busy-Mac reading, 2026-12-25): to check.

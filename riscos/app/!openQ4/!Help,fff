@@ -7,7 +7,7 @@ engine and game code for the retail game, ported to RISC OS 5. Ported by David S
 Home page: https://davidsharp.com/riscos/quake4
 Contact (questions, bug reports): https://davidsharp.com/contact/
 
-Version 0.1.43, a test release. It plays the single-player game on a Raspberry Pi 4 at about
+Version 0.1.44, a test release. It plays the single-player game on a Raspberry Pi 4 at about
 25-35 frames a second (smaller, compressed textures, no shadows and no heat haze or glass
 refraction there, chosen by itself). The machine gun's scope doesn't blur the view around
 its lens there either: that halved the frame rate of a fight while zoomed. On a Pi a surface
