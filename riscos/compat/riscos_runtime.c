@@ -849,11 +849,14 @@ void riscos_disc_keepawake(void)
 }
 
 /* malloc's threshold for UnixLib's own mmap area (5.0.3.13 and later: blocks of 64 KB or more
-   come from it). Test switch: openQ4$MMapThreshold <KB> sets it at start-up; unset, UnixLib's. */
+   come from it). Kept at 64 MB, so blocks below that stay in the heap as under 5.0.3.12: the
+   mmap area cost ~2 fps of RoMac's ~47 in q4bench, and nothing measurable on a Pi 4.
+   openQ4$MMapThreshold <KB> sets it instead (64: UnixLib's own). */
 #include <malloc.h>
 __attribute__((constructor)) static void riscos_mmap_threshold(void)
 {
   const char *v = getenv("openQ4$MMapThreshold");
-  if (v && *v)
-    mallopt(M_MMAP_THRESHOLD, atoi(v) * 1024);
+  int kb = (v && *v) ? atoi(v) : 65536;
+  if (kb > 0)
+    mallopt(M_MMAP_THRESHOLD, kb * 1024);
 }

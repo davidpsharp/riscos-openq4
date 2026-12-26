@@ -611,4 +611,4 @@ com_speeds on RISC OS also prints ss (session->Frame), us (UpdateScreen) and gd 
 - Open: loading still ~15 s longer with MWC loaded (!Help says so); openQ4$Profile with the newer
   UnixLib not re-checked; RoMac/RoWin: MWC needs rol-run's private multicore engine and ROM 5.31-34+,
   and gains nothing there (GL runs in a separate host process). Released to octagon only (0.1.42+).
-- RoMac: 0.1.43-0.1.44 ~7% slower than 0.1.41 in q4bench without sound: the toolchain (UnixLib 5.0.3.12 -> 5.0.3.17), not our code (build/overnight/LOG.md 2026-12-26). openQ4$MMapThreshold 65536 (large blocks kept in the heap, as 5.0.3.12) wins back ~2 fps of ~4; to try on a Pi before making it the default.
+- RoMac: 0.1.43-0.1.44 ~7% slower than 0.1.41 in q4bench without sound: the toolchain (UnixLib 5.0.3.12 -> 5.0.3.17), not our code (build/overnight/LOG.md 2026-12-26). openQ4$MMapThreshold 65536 (large blocks kept in the heap, as 5.0.3.12) wins back ~2 fps of ~4 and is neutral on a Pi 4 (bigfight with and without MWC 1.21): the default from 0.1.45.
