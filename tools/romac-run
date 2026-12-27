@@ -24,6 +24,9 @@ start)
 	[ "$2" = --window ] || export RUNWAY_NO_WINDOW=1
 	export ROMAC_RESOURCES="$app/Resources" ROMAC_DATA="$data" ROMAC_BIN="${ROMAC_BIN:-$app/MacOS/RoMac}"
 	export RUNWAY_PROTECT=on
+	# RoMac 0.2.2+ doubles the desktop's pixels on a Retina screen: off unless set, so frame
+	# rates compare with earlier runs (RUNWAY_HIRES=1 tools/romac-run start for it on).
+	export RUNWAY_HIRES=${RUNWAY_HIRES:-0}
 	nohup "$app/Resources/romac" >"$log" 2>&1 &
 	echo $! > "$pidf"
 	echo "started (pid $!), log $log"
