@@ -14,6 +14,11 @@ APP=build/riscos/app/!openQ4
 grep -q "riscos\.$V\"" ${BUILD:-build/meson}/openq4_version_generated.h || {
     echo "the build's version isn't $V: run riscos/sdk.sh riscos/configure.sh, then build" >&2; exit 1; }
 test -f "$APP/openQ4,e1f" || { echo "no $APP: run riscos/package.sh first" >&2; exit 1; }
+# The packaged program must hold this version (a zip of an older package went out as 0.1.47 once),
+# and a clean commit's (upstream's build-id header can lag a build: ninja once more if not).
+grep -aq "riscos\.$V+g[0-9a-f]*\($\|[^.]\)" "$APP/openQ4,e1f" || grep -aq "riscos\.$V+g[0-9a-f]*\.dirty" "$APP/openQ4,e1f" || {
+    echo "$APP/openQ4,e1f isn't version $V: rerun riscos/package.sh (after ninja)" >&2; exit 1; }
+grep -aq "riscos\.$V+g[0-9a-f]*\.dirty" "$APP/openQ4,e1f" && echo "warning: the packaged program's version is a dirty or stale build (commit, ninja twice, package)" >&2
 
 : > "$M"
 # name,xxx -> "xxx  zip/name  source"; names with no suffix are data (ffd)
