@@ -5,7 +5,8 @@
      cc -I . -I .. $(sdl2-config --cflags) hosttest.c $(sdl2-config --libs) -o hosttest
      SDL_VIDEODRIVER=dummy ./hosttest
    V27=1 fakes USBJoystick 0.27: shorter axis records (no is_digital), and
-   the hat not as two axes but from Joystick_HatValues. */
+   the hat not as two axes but from Joystick_HatValues. XBONE=1 (with V27)
+   fakes an Xbox One S pad as USBJoystick reads it itself (not HID). */
 #include "riscos_pads.c"
 /* Fake USBJoystick: rol-run's Xbox One pad as RoWin gives it (generic mapping) */
 static pad_device_info dev;
@@ -44,6 +45,12 @@ int main(void) {
   vals[2]=vals[5]=0;
   for(i=6;i<8;i++){ax[i].hid_usage_page=1;ax[i].hid_usage=0x39;ax[i].type=i-5;ax[i].min=-1;ax[i].max=1;ax[i].is_digital=1;}
   v27 = getenv("V27") != NULL;
+  if (getenv("XBONE")) {   /* the module's order: Z, Rz, X, Y, Rx, Ry */
+    static const Uint32 t[6]={7,10,5,6,8,9}; static const Uint32 u[6]={0x32,0x35,0x30,0x31,0x33,0x34};
+    dev.vendor_id=0x045e; dev.product_id=0x02ea; dev.num_axes=6; dev.num_buttons=10; dev.product="Controller";
+    for(i=0;i<6;i++){ax[i].hid_usage_page=1;ax[i].hid_usage=u[i];ax[i].type=t[i];
+      if(i<2){ax[i].min=0;ax[i].mid=512;ax[i].max=1023;vals[i]=0;} else {ax[i].min=-32768;ax[i].mid=0;ax[i].max=32767;vals[i]=0;}}
+  }
   for(i=0;i<6;i++) memcpy(rec27 + i*REC27, &ax[i], REC27);
   SDL_Init(SDL_INIT_GAMECONTROLLER);
   RISCOS_Pads_Poll();
@@ -58,10 +65,10 @@ int main(void) {
     vals[7]=-1; show("hat up",gc); vals[7]=1; show("hat down",gc); vals[7]=0;
     vals[6]=-1; show("hat left",gc); vals[6]=1; show("hat right",gc); vals[6]=0;
   }
-  { static const char *an[]={"LX","LY","LT","RX","RY","RT"}; int a;
-    for (a=0;a<6;a++) { int k; vals[a]=255; SDL_GameControllerUpdate(); printf("axis %d full ->", a);
+  { static const char *an[]={"LX","LY","RX","RY","LT","RT"}; int a, xb=getenv("XBONE")!=NULL;
+    for (a=0;a<6;a++) { int k; vals[a]=xb ? (a<2 ? 1023 : 32767) : 255; SDL_GameControllerUpdate(); printf("axis %d full ->", a);
       for (k=0;k<6;k++) { int v=SDL_GameControllerGetAxis(gc,k); if (v>16000||v<-16000) printf(" %s %d", an[k], v); }
-      printf("\n"); vals[a]=(a==2||a==5)?0:128; } }
+      printf("\n"); vals[a]=xb ? 0 : ((a==2||a==5)?0:128); } }
   static const char *pn[]={"A","B","X","Y","LB","RB","LT","RT","Back","Start","LS","RS"};
   for(i=0;i<12;i++){btns=1u<<i; show(pn[i],gc);} btns=0;
   /* rumble: SDL passes it on, then stops it when the time is up. With

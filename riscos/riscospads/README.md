@@ -66,6 +66,14 @@ RISCOS_Pads_Quit();   /* before SDL_QuitSubSystem(SDL_INIT_JOYSTICK) or SDL_Quit
 - **Testing on a Mac:** `test/hosttest.c` runs the add-on against the Mac's SDL 2 with a fake
   USBJoystick (a USB Xbox One pad as RoWin presents it) and prints the SDL button each input
   gives. How to build it is at the top of the file. `V27=1` fakes USBJoystick 0.27's layout.
+- **Xbox pads that USBJoystick reads itself** (27 Dec 2026): wired Xbox 360 pads (and Xbox One
+  pads, in a USBJoystick that supports them) aren't HID, and the module gives them all one
+  layout: A, B, X, Y, LB, RB, Back, Start, the stick clicks, Guide; the D-pad as a hat; signed
+  16-bit sticks with up positive; triggers on Z and Rz from 0. SDL's macOS mappings for these
+  pads expect the macOS driver's layout instead (D-pad as buttons 11-14, Y down positive), which
+  left the sticks upside down and the D-pad dead. The add-on recognises the module's layout (six
+  axes X, Y, Z, Rx, Ry, Rz, signed sticks, triggers from 0, a hat, 10 or more buttons) and maps
+  it itself. `test/hosttest.c` with `V27=1 XBONE=1` fakes an Xbox One S pad.
 - **USBJoystick 0.27 changed its records** (27 Dec 2026): axis records lost their last field
   (`is_digital`), and a hat or D-pad is no longer two axes but read with `Joystick_HatValues`
   (SWI &43F48, a direction mask per hat in SDL's `SDL_HAT_*` bits). Before this add-on knew

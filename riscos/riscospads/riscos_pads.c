@@ -327,6 +327,32 @@ static const char *const riscos_pads_fixes[] = {
     NULL
 };
 
+/* USBJoystick reads Xbox 360 and Xbox One pads itself (they aren't HID),
+   always in one layout: buttons A, B, X, Y, LB, RB, Back, Start, the stick
+   clicks, then Guide (360 only); the D-pad as a hat; signed 16-bit sticks
+   with up positive; triggers on Z and Rz from 0. SDL's macOS mappings for
+   these pads expect the macOS driver's different layout (the D-pad as
+   buttons 11-14, Y down positive), so these pads get this mapping instead.
+   The axes are in usage order: X, Y, Z, Rx, Ry, Rz. */
+static const char pad_xbox_fields[] =
+    "a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,"
+    "leftstick:b8,rightstick:b9,guide:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,"
+    "leftx:a0,lefty:a1~,lefttrigger:a2,rightx:a3,righty:a4~,righttrigger:a5,";
+
+static int pad_xbox_layout(const pad *p)
+{
+    static const Uint32 types[6] = { Joystick_Axis_X, Joystick_Axis_Y, Joystick_Axis_Z,
+                                     Joystick_Axis_RX, Joystick_Axis_RY, Joystick_Axis_RZ };
+    int i;
+
+    if (p->naxes != 6 || p->nbuttons < 10 || !pad_has_hat(p))
+        return 0;
+    for (i = 0; i < 6; i++)
+        if (p->type[i] != types[i])
+            return 0;
+    return p->min[0] == -32768 && p->max[0] == 32767 && p->min[2] == 0 && p->min[5] == 0;
+}
+
 /* SDL's mapping for the pad, by USB IDs (and version if one matches); the
    name it gives goes in name. */
 static const char *pad_find_mapping(const pad *p, char *name, size_t name_size)
@@ -588,6 +614,12 @@ static void pad_add(int slot, const pad_device_info *info, Uint16 version)
     pad_read_axes(slot, p);
 
     fields = pad_find_mapping(p, p->name, sizeof(p->name));
+    if (pad_xbox_layout(p)) {
+        if (!fields)
+            snprintf(p->name, sizeof(p->name), "%s",
+                     info->product && *info->product ? info->product : "Xbox controller");
+        fields = pad_xbox_fields;
+    }
     if (pad_debug()) {
         _kernel_swi_regs r;
         int i;
