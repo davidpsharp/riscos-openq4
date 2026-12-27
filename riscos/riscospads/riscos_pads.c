@@ -42,8 +42,13 @@
 #define Joystick_DeviceInfo 0x43F45
 #define Joystick_AxisInfo   0x43F46
 #define Joystick_AxisValues 0x43F47
+#define Joystick_HatValues  0x43F48     /* USBJoystick 0.27 */
+#define Joystick_Rumble     0x43F54     /* USBJoystick 0.27 */
 
-/* Joystick_AxisInfo's types */
+#define Joystick_Cap_Rumble 1           /* Joystick_DeviceInfo's capabilities */
+
+/* Joystick_AxisInfo's types: 1-4 are a hat's or D-pad's two digital axes up to
+   USBJoystick 0.26; from 0.27 hats aren't axes but come from Joystick_HatValues */
 #define Joystick_Axis_HatX  1
 #define Joystick_Axis_HatY  2
 #define Joystick_Axis_DPadX 3
@@ -79,8 +84,11 @@ typedef struct
     Uint32 type;
     const char *name;
     Sint32 min, mid, max;
-    int is_digital;
+    int is_digital;             /* up to 0.26 only: 0.27's records end before it */
 } pad_axis_info;
+
+/* Joystick_HatValues' directions: the same bits as SDL_HAT_* */
+#define Joystick_Hat_Mask   15
 
 #define MAX_SLOTS 32            /* Joystick_Enumerate's mask */
 #define MAX_AXES  16
@@ -115,7 +123,8 @@ typedef struct
     int axis[MAX_AXES];         /* input axis -> the module's axis index */
     Sint32 min[MAX_AXES], max[MAX_AXES];
     Uint32 type[MAX_AXES];
-    int hat_x, hat_y;           /* the module's axis indices, or -1 */
+    int hat_x, hat_y;           /* the module's axis indices, or -1 (USBJoystick 0.26) */
+    int hat_swi;                /* the hat is Joystick_HatValues' first (0.27) */
     int nbuttons;
     /* its mapping to SDL's layout */
     int nlinks;
@@ -137,8 +146,14 @@ static int pad_info(int slot, const pad_device_info **info)
     return 1;
 }
 
+static int pad_has_hat(const pad *p)
+{
+    return p->hat_swi || p->hat_x >= 0;
+}
+
 /* Reads a slot's axes: the analogue ones in HID usage order, and the first
-   hat or D-pad (two digital axes). */
+   hat or D-pad (two digital axes up to USBJoystick 0.26; from 0.27 a hat read
+   with Joystick_HatValues). */
 static void pad_read_axes(int slot, pad *p)
 {
     _kernel_swi_regs r;
@@ -148,6 +163,7 @@ static void pad_read_axes(int slot, pad *p)
 
     p->naxes = 0;
     p->hat_x = p->hat_y = -1;
+    p->hat_swi = 0;
     r.r[0] = slot;
     if (_kernel_swi(Joystick_AxisInfo, &r, &r))
         return;
@@ -159,7 +175,8 @@ static void pad_read_axes(int slot, pad *p)
         const pad_axis_info *a = (const pad_axis_info *)(records + i * size);
         Uint32 k;
 
-        if (a->is_digital) {
+        /* the type, not is_digital, which 0.27's shorter records don't have */
+        if (a->type >= Joystick_Axis_HatX && a->type <= Joystick_Axis_DPadY) {
             if (a->type == Joystick_Axis_HatX && hat_x < 0) hat_x = i;
             else if (a->type == Joystick_Axis_HatY && hat_y < 0) hat_y = i;
             else if (a->type == Joystick_Axis_DPadX && dpad_x < 0) dpad_x = i;
@@ -191,6 +208,10 @@ static void pad_read_axes(int slot, pad *p)
     } else if (dpad_x >= 0 && dpad_y >= 0) {
         p->hat_x = dpad_x;
         p->hat_y = dpad_y;
+    } else {
+        r.r[0] = slot;
+        if (!_kernel_swi(Joystick_HatValues, &r, &r) && r.r[2] > 0)
+            p->hat_swi = 1;
     }
 }
 
@@ -205,7 +226,7 @@ static void pad_add_link(pad *p, char out_kind, int out_half, int out_index,
         return;
     if (in_kind == 'a' && in_index >= p->naxes)
         return;
-    if (in_kind == 'h' && (in_index != 0 || p->hat_x < 0))
+    if (in_kind == 'h' && (in_index != 0 || !pad_has_hat(p)))
         return;
     l = &p->link[p->nlinks++];
     l->out_kind = out_kind;
@@ -409,7 +430,7 @@ static void SDLCALL pad_update(void *userdata)
     Sint32 out[NAXES];
     Uint8 pressed[NBUTTONS];
     Uint8 hat = SDL_HAT_CENTERED;
-    int i, count, slot = (int)(p - pads);
+    int i, n, count, slot = (int)(p - pads);
 
     if (!joystick || !p->present)
         return;
@@ -449,6 +470,11 @@ static void SDLCALL pad_update(void *userdata)
         Sint32 x = values[p->hat_x], y = values[p->hat_y];
         if (x < 0) hat |= SDL_HAT_LEFT; else if (x > 0) hat |= SDL_HAT_RIGHT;
         if (y < 0) hat |= SDL_HAT_UP; else if (y > 0) hat |= SDL_HAT_DOWN;
+    } else if (p->hat_swi) {
+        r.r[0] = slot;
+        if (!_kernel_swi(Joystick_HatValues, &r, &r) && r.r[2] > 0)
+            hat = (Uint8)(*(const Uint32 *)r.r[3] & Joystick_Hat_Mask);
+        if (pad_debug() && hat) fprintf(stderr, "riscospads: slot %d hat %x\n", slot, (unsigned)hat);
     }
 
     for (i = 0; i < NAXES; i++)
@@ -494,12 +520,15 @@ static void SDLCALL pad_update(void *userdata)
         }
     }
 
-    for (i = 0; i < NAXES; i++)
+    /* SDL numbers a virtual pad's axes and buttons by counting only those
+       in its masks (its mapping for a pad without Guide, say, has Start as
+       button 5, not 6), so count them the same way */
+    for (i = 0, n = 0; i < NAXES; i++)
         if (p->axis_mask & (1u << i))
-            SDL_JoystickSetVirtualAxis(joystick, i, (Sint16)SDL_clamp(out[i], -32768, 32767));
-    for (i = 0; i < NBUTTONS; i++)
+            SDL_JoystickSetVirtualAxis(joystick, n++, (Sint16)SDL_clamp(out[i], -32768, 32767));
+    for (i = 0, n = 0; i < NBUTTONS; i++)
         if (p->button_mask & (1u << i))
-            SDL_JoystickSetVirtualButton(joystick, i, pressed[i] ? SDL_PRESSED : SDL_RELEASED);
+            SDL_JoystickSetVirtualButton(joystick, n++, pressed[i] ? SDL_PRESSED : SDL_RELEASED);
 }
 
 /* SDL's device index for the pad, or -1 */
@@ -520,6 +549,27 @@ static void pad_remove(pad *p)
             SDL_JoystickDetachVirtual(index);
     }
     memset(p, 0, sizeof(*p));
+}
+
+/* SDL_JoystickRumble / SDL_GameControllerRumble: SDL times the rumble and
+   sends 0, 0 when it's over, so the module's own duration is 0 ("until told
+   otherwise", which it still stops after Joystick_Rumble_MaxDuration, 5 s) */
+static int SDLCALL pad_rumble(void *userdata, Uint16 low, Uint16 high)
+{
+    pad *p = (pad *)userdata;
+    _kernel_swi_regs r;
+
+    r.r[0] = (int)(p - pads);
+    r.r[1] = low;
+    r.r[2] = high;
+    r.r[3] = 0;
+    r.r[4] = 0;
+    r.r[5] = 0;
+    if (pad_debug())
+        fprintf(stderr, "riscospads: slot %d rumble %u %u\n", r.r[0], (unsigned)low, (unsigned)high);
+    if (_kernel_swi(Joystick_Rumble, &r, &r))
+        return SDL_Unsupported();
+    return 0;
 }
 
 static void pad_add(int slot, const pad_device_info *info, Uint16 version)
@@ -552,12 +602,15 @@ static void pad_add(int slot, const pad_device_info *info, Uint16 version)
                 fprintf(stderr, "riscospads:   module axis %d: page %x usage %x type %u %s min %d mid %d max %d%s\n",
                         i, (unsigned)a->hid_usage_page, (unsigned)a->hid_usage, (unsigned)a->type,
                         a->name ? a->name : "", (int)a->min, (int)a->mid, (int)a->max,
-                        a->is_digital ? " digital" : "");
+                        r.r[1] >= (int)sizeof(pad_axis_info) && a->is_digital ? " digital" : "");
             }
         }
         for (i = 0; i < p->naxes; i++)
             fprintf(stderr, "riscospads:   a%d = module axis %d\n", i, p->axis[i]);
-        fprintf(stderr, "riscospads:   hat = module axes %d, %d\n", p->hat_x, p->hat_y);
+        if (p->hat_swi)
+            fprintf(stderr, "riscospads:   hat = Joystick_HatValues' first\n");
+        else
+            fprintf(stderr, "riscospads:   hat = module axes %d, %d\n", p->hat_x, p->hat_y);
     }
     if (fields) {
         pad_parse_mapping(p, fields);
@@ -581,6 +634,8 @@ static void pad_add(int slot, const pad_device_info *info, Uint16 version)
     desc.name = p->name;
     desc.userdata = p;
     desc.Update = pad_update;
+    if (info->capabilities & Joystick_Cap_Rumble)
+        desc.Rumble = pad_rumble;
     index = SDL_JoystickAttachVirtualEx(&desc);
     if (index >= 0) {
         p->instance_id = SDL_JoystickGetDeviceInstanceID(index);
