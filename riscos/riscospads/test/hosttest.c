@@ -70,7 +70,10 @@ int main(void) {
       for (k=0;k<6;k++) { int v=SDL_GameControllerGetAxis(gc,k); if (v>16000||v<-16000) printf(" %s %d", an[k], v); }
       printf("\n"); vals[a]=xb ? 0 : ((a==2||a==5)?0:128); } }
   static const char *pn[]={"A","B","X","Y","LB","RB","LT","RT","Back","Start","LS","RS"};
-  for(i=0;i<12;i++){btns=1u<<i; show(pn[i],gc);} btns=0;
+  static const char *xn[]={"A","B","X","Y","LB","RB","Back","Start","LS","RS"};   /* the module's Xbox layout */
+  if (getenv("XBONE")) { for(i=0;i<10;i++){btns=1u<<i; show(xn[i],gc);} }
+  else { for(i=0;i<12;i++){btns=1u<<i; show(pn[i],gc);} }
+  btns=0;
   /* rumble: SDL passes it on, then stops it when the time is up. With
      Homebrew's "SDL 2.32.7x" (sdl2-compat on SDL 3) the call returns -1 and
      no stop follows, as sdl2-compat takes the callback's 0 (success in SDL 2)
@@ -81,5 +84,9 @@ int main(void) {
   printf(" module got %d call(s): %d %d %d ms\n", rumbles, rumble_low, rumble_high, rumble_ms);
   SDL_Delay(150); SDL_GameControllerUpdate();
   printf("after 150 ms: %d call(s), last %d %d\n", rumbles, rumble_low, rumble_high);
+  /* a rumble still running when the game quits must be stopped */
+  SDL_GameControllerRumble(gc, 40000, 40000, 10000);
+  RISCOS_Pads_Quit();
+  printf("quit mid-rumble: %d call(s), last %d %d (want 0 0)\n", rumbles, rumble_low, rumble_high);
   return 0;
 }

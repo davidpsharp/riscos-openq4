@@ -115,6 +115,7 @@ typedef struct
 {
     int present;
     int attached;
+    int rumbling;               /* the last Joystick_Rumble asked for a motor to run */
     Uint16 vendor, product, version;
     SDL_JoystickID instance_id;
     char name[128];
@@ -567,8 +568,24 @@ static int pad_device_index(const pad *p)
     return -1;
 }
 
+/* Stops the pad's motors if a rumble is running: when a pad goes or the
+   game quits, SDL may never send its 0, 0 (a rumble cut short), and some
+   pads (Xbox One) keep the last strengths for minutes if no stop comes */
+static void pad_quiet(pad *p)
+{
+    _kernel_swi_regs r;
+
+    if (!p->rumbling)
+        return;
+    p->rumbling = 0;
+    r.r[0] = (int)(p - pads);
+    r.r[1] = r.r[2] = r.r[3] = r.r[4] = r.r[5] = 0;
+    _kernel_swi(Joystick_Rumble, &r, &r);   /* the slot may already be gone */
+}
+
 static void pad_remove(pad *p)
 {
+    pad_quiet(p);
     if (p->attached) {
         int index = pad_device_index(p);
         if (index >= 0)
@@ -595,6 +612,7 @@ static int SDLCALL pad_rumble(void *userdata, Uint16 low, Uint16 high)
         fprintf(stderr, "riscospads: slot %d rumble %u %u\n", r.r[0], (unsigned)low, (unsigned)high);
     if (_kernel_swi(Joystick_Rumble, &r, &r))
         return SDL_Unsupported();
+    p->rumbling = low || high;
     return 0;
 }
 
@@ -731,6 +749,8 @@ void RISCOS_Pads_Quit(void)
 {
     int slot;
 
+    for (slot = 0; slot < MAX_SLOTS; slot++)
+        pad_quiet(&pads[slot]);
     if (SDL_WasInit(SDL_INIT_JOYSTICK))
         for (slot = 0; slot < MAX_SLOTS; slot++)
             if (pads[slot].present)
