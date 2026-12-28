@@ -6,18 +6,32 @@
      SDL_VIDEODRIVER=dummy ./hosttest
    V27=1 fakes USBJoystick 0.27: shorter axis records (no is_digital), and
    the hat not as two axes but from Joystick_HatValues. XBONE=1 (with V27)
-   fakes an Xbox One S pad as USBJoystick reads it itself (not HID). */
+   fakes an Xbox One S pad as USBJoystick reads it itself (not HID).
+   OTHER=1 fakes another Joystick module (!HID's), which hasn't these SWIs' names
+   and answers them with no error and only R0 written; OTHER=2 the same with
+   USBJoystick loaded too, so the names are there. OTHER=3 gives addresses that
+   aren't mapped. All must print "no controller" and not crash. */
 #include "riscos_pads.c"
 /* Fake USBJoystick: rol-run's Xbox One pad as RoWin gives it (generic mapping) */
 static pad_device_info dev;
 static pad_axis_info ax[8];
 static Sint32 vals[8];
 static Uint32 btns, hatmask;
-static int v27;
+static int v27, other;
 #define REC27 offsetof(pad_axis_info, is_digital)   /* 0.27: the record ends before is_digital */
 static Uint8 rec27[8 * sizeof(pad_axis_info)];
 static int rumbles, rumble_low, rumble_high, rumble_ms;
 _kernel_oserror *_kernel_swi(int swi, _kernel_swi_regs *in, _kernel_swi_regs *out) {
+  static _kernel_oserror none;
+  if (swi == OS_SWINumberFromString) {
+    if (other == 1 || strcmp((const char *)in->r[1], "Joystick_Enumerate")) return &none;
+    out->r[0] = Joystick_Enumerate; return 0;
+  }
+  if (other) {
+    out->r[0] = 0x209d5408;
+    if (other == 3) out->r[1] = out->r[2] = out->r[3] = 0x34613660;
+    return 0;
+  }
   switch (swi) {
   case Joystick_Enumerate: out->r[0]=1; out->r[1]=1; return 0;
   case Joystick_DeviceInfo: out->r[2]=(intptr_t)&dev; return 0;
@@ -29,6 +43,17 @@ _kernel_oserror *_kernel_swi(int swi, _kernel_swi_regs *in, _kernel_swi_regs *ou
   case Joystick_Rumble: rumbles++; rumble_low=in->r[1]; rumble_high=in->r[2]; rumble_ms=in->r[3]; return 0;
   }
   static _kernel_oserror e; return &e;
+}
+/* OS_ValidateAddress: only the fake module's own records are mapped */
+_kernel_oserror *_kernel_swi_c(int swi, _kernel_swi_regs *in, _kernel_swi_regs *out, int *carry) {
+  static const struct { const void *p; size_t n; } ok[] = {
+    { &dev, sizeof(dev) }, { ax, sizeof(ax) }, { rec27, sizeof(rec27) }, { vals, sizeof(vals) }, { &hatmask, sizeof(hatmask) } };
+  size_t i;
+  (void)swi; (void)out;
+  *carry = 1;
+  for (i = 0; i < sizeof(ok) / sizeof(ok[0]); i++)
+    if (in->r[0] >= (intptr_t)ok[i].p && in->r[1] <= (intptr_t)ok[i].p + (intptr_t)ok[i].n) *carry = 0;
+  return 0;
 }
 static const char *bn[]={"A","B","X","Y","BACK","GUIDE","START","LSTICK","RSTICK","LB","RB","UP","DOWN","LEFT","RIGHT"};
 static void show(const char *what, SDL_GameController *gc) {
@@ -45,6 +70,7 @@ int main(void) {
   vals[2]=vals[5]=0;
   for(i=6;i<8;i++){ax[i].hid_usage_page=1;ax[i].hid_usage=0x39;ax[i].type=i-5;ax[i].min=-1;ax[i].max=1;ax[i].is_digital=1;}
   v27 = getenv("V27") != NULL;
+  other = getenv("OTHER") ? atoi(getenv("OTHER")) : 0;
   if (getenv("XBONE")) {   /* the module's order: Z, Rz, X, Y, Rx, Ry */
     static const Uint32 t[6]={7,10,5,6,8,9}; static const Uint32 u[6]={0x32,0x35,0x30,0x31,0x33,0x34};
     dev.vendor_id=0x045e; dev.product_id=0x02ea; dev.num_axes=6; dev.num_buttons=10; dev.product="Controller";

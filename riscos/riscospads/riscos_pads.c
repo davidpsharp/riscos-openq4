@@ -30,6 +30,8 @@
    as a virtual joystick SDL maps automatically. */
 
 #include <kernel.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +39,9 @@
 #include "SDL.h"
 #include "riscos_pads.h"
 #include "riscos_pads_db.h"
+
+#define OS_SWINumberFromString 0x39
+#define OS_ValidateAddress  0x3A
 
 #define Joystick_Enumerate  0x43F44
 #define Joystick_DeviceInfo 0x43F45
@@ -86,6 +91,13 @@ typedef struct
     Sint32 min, mid, max;
     int is_digital;             /* up to 0.26 only: 0.27's records end before it */
 } pad_axis_info;
+
+/* Checked before anything in an answer is used, as another module can own these
+   SWI numbers and answer differently (see pad_have_slot_swis) */
+#define DEVICE_INFO_MIN ((int)offsetof(pad_device_info, legacy_stick_number))
+#define AXIS_INFO_MIN   ((int)offsetof(pad_axis_info, is_digital))
+#define RECORD_MAX      4096
+#define TABLE_MAX       64      /* axes or hats */
 
 /* Joystick_HatValues' directions: the same bits as SDL_HAT_* */
 #define Joystick_Hat_Mask   15
@@ -137,13 +149,74 @@ static pad pads[MAX_SLOTS];
 static int generation = -1;     /* -1: no module; -2: read again */
 static Uint32 next_look;        /* when to look for the module again */
 
+/* 1 if there are len bytes of mapped memory at p, word aligned */
+static int pad_readable(const void *p, int len)
+{
+    _kernel_swi_regs r;
+    int carry = 1;
+
+    if (!p || ((uintptr_t)p & 3) || (uintptr_t)p + len < (uintptr_t)p)
+        return 0;
+    memset(&r, 0, sizeof(r));
+    r.r[0] = (intptr_t)p;
+    r.r[1] = (intptr_t)p + len;
+    return !_kernel_swi_c(OS_ValidateAddress, &r, &r, &carry) && !carry;
+}
+
+/* 1 if a module loaded calls &43F44 Joystick_Enumerate. Other Joystick modules
+   share the SWI chunk: !HID's has Joystick_Calibrate there, and can answer with
+   no error and nothing useful in the registers. With both loaded the name is
+   found but the other may still get the calls, so the answers are checked too. */
+static int pad_have_slot_swis(void)
+{
+    _kernel_swi_regs r;
+
+    memset(&r, 0, sizeof(r));
+    r.r[1] = (intptr_t)"Joystick_Enumerate";
+    return !_kernel_swi(OS_SWINumberFromString, &r, &r) && r.r[0] == Joystick_Enumerate;
+}
+
+/* A slot SWI, with the registers it doesn't write 0 rather than whatever was on
+   the stack */
+static int pad_swi(int swi, int slot, _kernel_swi_regs *r)
+{
+    memset(r, 0, sizeof(*r));
+    r->r[0] = slot;
+    return !_kernel_swi(swi, r, r);
+}
+
+/* Joystick_AxisInfo: R1 the size of a record, R2 how many, R3 the first. 0 if the
+   answer isn't that, or can't all be read. */
+static int pad_axis_table(int slot, _kernel_swi_regs *r)
+{
+    return pad_swi(Joystick_AxisInfo, slot, r) &&
+           r->r[1] >= AXIS_INFO_MIN && r->r[1] <= RECORD_MAX &&
+           r->r[2] >= 0 && r->r[2] <= TABLE_MAX &&
+           (r->r[2] == 0 || pad_readable((const void *)r->r[3], (int)(r->r[1] * r->r[2])));
+}
+
+/* The first hat's directions, or -1 if there is no hat */
+static int pad_hat(int slot)
+{
+    _kernel_swi_regs r;
+
+    if (!pad_swi(Joystick_HatValues, slot, &r) || r.r[2] <= 0 || r.r[2] > TABLE_MAX ||
+        !pad_readable((const void *)r.r[3], (int)sizeof(Uint32)))
+        return -1;
+    return (int)(*(const Uint32 *)r.r[3] & Joystick_Hat_Mask);
+}
+
 static int pad_info(int slot, const pad_device_info **info)
 {
     _kernel_swi_regs r;
-    r.r[0] = slot;
-    if (_kernel_swi(Joystick_DeviceInfo, &r, &r))
+    const pad_device_info *d;
+
+    if (!pad_swi(Joystick_DeviceInfo, slot, &r))
         return 0;
-    *info = (const pad_device_info *)r.r[2];
+    d = (const pad_device_info *)r.r[2];
+    if (!pad_readable(d, DEVICE_INFO_MIN))
+        return 0;   /* not USBJoystick's answer */
+    *info = d;
     return 1;
 }
 
@@ -165,8 +238,7 @@ static void pad_read_axes(int slot, pad *p)
     p->naxes = 0;
     p->hat_x = p->hat_y = -1;
     p->hat_swi = 0;
-    r.r[0] = slot;
-    if (_kernel_swi(Joystick_AxisInfo, &r, &r))
+    if (!pad_axis_table(slot, &r))
         return;
     size = r.r[1];
     count = r.r[2];
@@ -210,8 +282,7 @@ static void pad_read_axes(int slot, pad *p)
         p->hat_x = dpad_x;
         p->hat_y = dpad_y;
     } else {
-        r.r[0] = slot;
-        if (!_kernel_swi(Joystick_HatValues, &r, &r) && r.r[2] > 0)
+        if (pad_hat(slot) >= 0)
             p->hat_swi = 1;
     }
 }
@@ -461,10 +532,12 @@ static void SDLCALL pad_update(void *userdata)
 
     if (!joystick || !p->present)
         return;
-    r.r[0] = slot;
-    if (_kernel_swi(Joystick_AxisValues, &r, &r))
+    if (!pad_swi(Joystick_AxisValues, slot, &r))
         return;     /* gone: RISCOS_Pads_Poll sees that */
     count = r.r[2];
+    if (count < 0 || count > TABLE_MAX ||
+        (count > 0 && !pad_readable((const void *)r.r[3], count * (int)sizeof(Sint32))))
+        return;     /* another module's answer */
     values = (const Sint32 *)r.r[3];
     buttons = (Uint32)r.r[4];
     if (pad_debug()) {
@@ -498,9 +571,9 @@ static void SDLCALL pad_update(void *userdata)
         if (x < 0) hat |= SDL_HAT_LEFT; else if (x > 0) hat |= SDL_HAT_RIGHT;
         if (y < 0) hat |= SDL_HAT_UP; else if (y > 0) hat |= SDL_HAT_DOWN;
     } else if (p->hat_swi) {
-        r.r[0] = slot;
-        if (!_kernel_swi(Joystick_HatValues, &r, &r) && r.r[2] > 0)
-            hat = (Uint8)(*(const Uint32 *)r.r[3] & Joystick_Hat_Mask);
+        int h = pad_hat(slot);
+        if (h > 0)
+            hat = (Uint8)h;
         if (pad_debug() && hat) fprintf(stderr, "riscospads: slot %d hat %x\n", slot, (unsigned)hat);
     }
 
@@ -645,8 +718,7 @@ static void pad_add(int slot, const pad_device_info *info, Uint16 version)
                 slot, info->product ? info->product : "?", p->vendor, p->product, p->version,
                 (int)info->num_buttons, (int)info->num_axes);
         fprintf(stderr, "riscospads: mapping: %s\n", fields ? fields : "none (generic)");
-        r.r[0] = slot;
-        if (!_kernel_swi(Joystick_AxisInfo, &r, &r)) {
+        if (pad_axis_table(slot, &r)) {
             for (i = 0; i < r.r[2]; i++) {
                 const pad_axis_info *a = (const pad_axis_info *)((const Uint8 *)r.r[3] + i * r.r[1]);
                 fprintf(stderr, "riscospads:   module axis %d: page %x usage %x type %u %s min %d mid %d max %d%s\n",
@@ -711,7 +783,7 @@ void RISCOS_Pads_Poll(void)
     }
     if (generation == -1 && !SDL_TICKS_PASSED(SDL_GetTicks(), next_look))
         return;
-    if (_kernel_swi(Joystick_Enumerate, &r, &r)) {
+    if (!pad_have_slot_swis() || !pad_swi(Joystick_Enumerate, 0, &r)) {
         /* no Joystick module, or one without the slot SWIs */
         for (slot = 0; slot < MAX_SLOTS; slot++)
             if (pads[slot].present)
